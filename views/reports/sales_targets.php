@@ -45,15 +45,16 @@ siba_license_ensure_jdf_helper();
     <?php foreach ($orders as $order):
         $orderId = (int) ($order['order_id'] ?? 0);
         $invoiceId = (int) ($order['invoice_id'] ?? 0);
-        $orderUrl = $orderId > 0
-            ? admin_url('siba_license/order_view/' . $orderId . ($invoiceId > 0 ? '/' . $invoiceId : ''))
+        $orderUrl = ($orderId > 0 && $invoiceId > 0)
+            ? admin_url('siba_license/order_factor/' . $orderId . '/' . $invoiceId)
             : '';
         $soldDay = substr((string) ($order['sold_at'] ?? ''), 0, 10);
         $soldJalali = $soldDay !== '' ? jdate('Y/m/d', strtotime($soldDay), '', 'Asia/Tehran', 'en') : '—';
+        $invoiceLabel = $order['formatted_number'] !== '' ? $order['formatted_number'] : ('#' . $invoiceId);
     ?>
       <tr>
-        <td><?php if ($orderUrl !== ''): ?><a href="<?= e($orderUrl) ?>">#<?= $orderId ?></a><?php else: ?>—<?php endif; ?></td>
-        <td><?= e($order['formatted_number'] !== '' ? $order['formatted_number'] : ('#' . $invoiceId)) ?></td>
+        <td><?php if ($orderUrl !== ''): ?><a href="<?= e($orderUrl) ?>" target="_blank" rel="noopener">#<?= $orderId ?></a><?php else: ?>#<?= $orderId ?: '—' ?><?php endif; ?></td>
+        <td><?php if ($orderUrl !== ''): ?><a href="<?= e($orderUrl) ?>" target="_blank" rel="noopener"><?= e($invoiceLabel) ?></a><?php else: ?><?= e($invoiceLabel) ?><?php endif; ?></td>
         <?php if (!empty($access['can_view_all'])): ?><td><?= e($order['staff_name']) ?></td><?php endif; ?>
         <td><?= ($order['source'] ?? '') === 'lead' ? 'از سرنخ' : 'مشتری فعلی' ?></td>
         <td><strong><?= number_format((float) $order['amount']) ?></strong></td>
