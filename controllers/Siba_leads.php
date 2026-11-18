@@ -960,10 +960,10 @@ class Siba_leads extends AdminController
         }
         $staff=siba_leads_sales_scope(siba_leads_sales_staff($dept),$access);
         if(!$access['can_view_all']&&!$staff){$own=$this->db->select('staffid,firstname,lastname,active')->where('staffid',$access['staff_id'])->get(db_prefix().'staff')->row_array();if($own)$staff=[$own];}
-        $rows=siba_leads_sales_target_report($period,$staff);$summary=siba_leads_sales_summary($rows,$period);
+        $orders=[];$rows=siba_leads_sales_target_report($period,$staff,$orders);$summary=siba_leads_sales_summary($rows,$period);
         $departments=$access['can_configure']?$this->db->order_by('name')->get(db_prefix().'departments')->result_array():[];
         $choices=$access['can_configure']?$this->db->select('staffid,firstname,lastname')->where('active',1)->where('is_not_staff',0)->order_by('firstname')->get(db_prefix().'staff')->result_array():[];
-        $data=['title'=>$access['can_view_all']?'عملکرد تیم فروش':'عملکرد فروش من','period'=>$period,'rows'=>$rows,'summary'=>$summary,'chart'=>siba_leads_sales_chart($period,$summary),'departments'=>$departments,'department'=>$dept,'can_manage'=>$access['can_manage'],'access'=>$access,'supervisors'=>siba_leads_sales_supervisor_ids(),'supervisor_choices'=>$choices];
+        $data=['title'=>$access['can_view_all']?'عملکرد تیم فروش':'عملکرد فروش من','period'=>$period,'rows'=>$rows,'orders'=>$orders,'summary'=>$summary,'chart'=>siba_leads_sales_chart($period,$summary),'departments'=>$departments,'department'=>$dept,'can_manage'=>$access['can_manage'],'access'=>$access,'supervisors'=>siba_leads_sales_supervisor_ids(),'supervisor_choices'=>$choices];
         $this->load->view('siba_leads/reports/sales_targets',$data);
     }
 
