@@ -521,6 +521,91 @@
             });
     };
 
+    window.siba_leads_send_intro_sms = function (leadId, btnEl) {
+        leadId = parseInt(leadId, 10) || 0;
+        if (!leadId) {
+            return;
+        }
+
+        var labels = window.sibaLeadsIntroSmsLabels || {};
+        var mode = window.sibaLeadsIntroSmsMode || 'manual';
+        var $btn = btnEl ? $(btnEl) : $('#siba-leads-intro-sms-btn');
+
+        if ($btn.length && ($btn.data('intro-sent') == 1 || $btn.attr('data-intro-sent') === '1')) {
+            if (typeof alert_float === 'function') {
+                alert_float('info', labels.sent || 'Introduction SMS already sent');
+            }
+            return;
+        }
+
+        if (mode !== 'manual' || ($btn.length && $btn.attr('data-intro-mode') === 'automated')) {
+            if (typeof alert_float === 'function') {
+                alert_float('warning', labels.manualOnly || 'Introduction SMS is automated');
+            }
+            return;
+        }
+
+        if ($btn.hasClass('is-loading')) {
+            return;
+        }
+
+        if (!window.confirm(labels.confirm || 'Send introduction SMS?')) {
+            return;
+        }
+
+        $btn.addClass('is-loading disabled');
+        var $label = $btn.find('.siba-intro-sms-label');
+        if ($label.length) {
+            $label.data('prev-text', $label.text());
+            $label.text(labels.sending || 'Sending…');
+        }
+
+        $.ajax({
+            type: 'post',
+            url: admin_url + 'siba_leads/send_intro_sms/' + leadId,
+            dataType: 'json'
+        }).done(function (resp) {
+            resp = resp || {};
+            if (resp.success || resp.already_sent) {
+                if ($btn.length) {
+                    $btn.removeClass('btn-default').addClass('btn-success disabled');
+                    $btn.attr('data-intro-sent', '1').data('intro-sent', 1);
+                    if ($label.length) {
+                        $label.text(labels.sent || 'Introduction SMS sent');
+                    }
+                    $btn.attr('data-original-title', labels.sent || 'Introduction SMS sent')
+                        .attr('title', labels.sent || 'Introduction SMS sent');
+                }
+                if (typeof alert_float === 'function') {
+                    alert_float('success', resp.message || labels.success || 'Sent');
+                }
+                return;
+            }
+
+            if (typeof alert_float === 'function') {
+                alert_float('danger', resp.message || labels.failed || 'Failed');
+            }
+            if ($label.length && $label.data('prev-text')) {
+                $label.text($label.data('prev-text'));
+            }
+            $btn.removeClass('disabled');
+        }).fail(function (xhr) {
+            var msg = labels.failed || 'Failed';
+            if (xhr && xhr.status === 403) {
+                msg = labels.denied || msg;
+            }
+            if (typeof alert_float === 'function') {
+                alert_float('danger', msg);
+            }
+            if ($label.length && $label.data('prev-text')) {
+                $label.text($label.data('prev-text'));
+            }
+            $btn.removeClass('disabled');
+        }).always(function () {
+            $btn.removeClass('is-loading');
+        });
+    };
+
     window.siba_leads_ai_call_guide = function (leadId) {
         leadId = parseInt(leadId, 10) || 0;
         if (!leadId) {
@@ -577,91 +662,13 @@
             }
         };
 
-        // Browser execution mode: the endpoint only returns the prompt + provider
-        // credentials, the AI call itself must happen from the user's browser.
-        var callProvider = function (payload) {
-            var provider = payload.provider || 'gemini';
-            var requestUrl = payload.endpoint || '';
-            var headers = {};
-            var body;
-
-            if (provider === 'openrouter') {
-                headers.Authorization = 'Bearer ' + (payload.api_key || '');
-                headers['HTTP-Referer'] = window.location.origin;
-                headers['X-Title'] = 'Siba Leads AI Call Guide';
-                body = {
-                    model: payload.model,
-                    messages: [{ role: 'user', content: payload.prompt || '' }],
-                    reasoning: { enabled: true }
-                };
-            } else {
-                if (requestUrl.indexOf('key=') === -1) {
-                    requestUrl += (requestUrl.indexOf('?') === -1 ? '?' : '&')
-                        + 'key=' + encodeURIComponent(payload.api_key || '');
-                }
-                body = {
-                    contents: [{ parts: [{ text: payload.prompt || '' }] }],
-                    generationConfig: {
-                        temperature: payload.temperature,
-                        maxOutputTokens: payload.max_output_tokens
-                    }
-                };
-            }
-
-            $.ajax({
-                type: 'post',
-                url: requestUrl,
-                contentType: 'application/json',
-                dataType: 'json',
-                headers: headers,
-                data: JSON.stringify(body),
-                processData: false,
-                timeout: 300000
-            }).done(function (res) {
-                if (res && res.error) {
-                    showError(res.error.message || '');
-                    return;
-                }
-
-                var text = '';
-                if (provider === 'openrouter') {
-                    var choice = (res && res.choices && res.choices[0]) || null;
-                    text = (choice && choice.message && choice.message.content) || '';
-                } else {
-                    var parts = (res && res.candidates && res.candidates[0]
-                        && res.candidates[0].content && res.candidates[0].content.parts) || [];
-                    parts.forEach(function (part) {
-                        if (part && part.text && !part.thought) {
-                            text += (text !== '' ? '\n' : '') + part.text;
-                        }
-                    });
-                }
-
-                if (String(text).trim() === '') {
-                    showError(window.sibaLeadsAiCallGuideEmpty || window.sibaLeadsAiCallGuideError || '');
-                    return;
-                }
-
-                showContent(text);
-            }).fail(function (xhr) {
-                var msg = '';
-                if (xhr && xhr.responseJSON && xhr.responseJSON.error) {
-                    msg = xhr.responseJSON.error.message || '';
-                }
-                showError(msg, 'danger');
-            }).always(done);
-        };
-
+        // AI calls always run server-side — never accept/use API keys in the browser.
         $.ajax({
             type: 'post',
             url: admin_url + 'siba_leads/ai_call_guide/' + leadId,
             dataType: 'json',
             timeout: 130000
         }).done(function (res) {
-            if (res && res.success && res.async_browser) {
-                callProvider(res);
-                return;
-            }
             done();
             if (res && res.success && res.content) {
                 showContent(res.content);
@@ -1622,9 +1629,10 @@
         }
         var $scope = $modal.find('#lead_form, .lead-wrapper, #tab_lead_profile');
         fields.forEach(function (name) {
-            var $field = $scope.find('[name="' + name + '"]').filter(':visible, select, input, textarea').first();
+            var fieldName = name;
+            var $field = $scope.find('[name="' + fieldName + '"]').filter(':visible, select, input, textarea').first();
             if (!$field.length) {
-                $field = $scope.find('[name="' + name + '"]').first();
+                $field = $scope.find('[name="' + fieldName + '"]').first();
             }
             if (!$field.length) {
                 return;
@@ -3523,7 +3531,17 @@
         var $form=$modal.find('#lead_form'),action=$form.attr('action')||'',match=action.match(/\/leads\/lead\/(\d+)/),active=financeCompletionLead>0&&match&&Number(match[1])===financeCompletionLead;
         $modal.toggleClass('siba-leads-finance-completion',!!active);
         if(!active)return;
-        getOrderRequiredFields().forEach(function(name){var $field=$form.find('[name="'+name+'"]');if(!$field.length)return;if(name==='position_id'&&!$field.val()&&$form.find('[name="title"]').val())return;$field.prop('required',true);if($form.data('validator'))$field.rules('add',{required:true});});
+        getOrderRequiredFields().forEach(function(name){
+            var fieldName=name;
+            var $field=$form.find('[name="'+fieldName+'"]');
+            if(!$field.length)return;
+            if(name==='position_id'&&!$field.val()&&$form.find('[name="title"]').val())return;
+            $field.prop('required',true);
+            if($form.data('validator')){
+                var rules={required:true};
+                $field.rules('add',rules);
+            }
+        });
     }
     $(document).on('hidden.bs.modal.sibaFinanceCompletion','#lead-modal',function(){financeCompletionLead=0;});
     window.siba_leads_prompt_complete_lead = function (leadId, message) {

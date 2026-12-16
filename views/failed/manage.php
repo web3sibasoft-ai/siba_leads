@@ -100,6 +100,18 @@
                             </p>
                                 
                             </div>
+                            <div class="col-md-3">
+                                <div class="form-group">
+                                    <label for="per_page" class="control-label"><?= e(_l('per_page')); ?></label>
+                                    <select name="per_page" id="per_page" class="form-control selectpicker">
+                                        <?php foreach ([25, 50, 100] as $n) { ?>
+                                            <option value="<?= (int) $n; ?>"<?= (int) ($per_page ?? 50) === $n ? ' selected' : ''; ?>>
+                                                <?= (int) $n; ?>
+                                            </option>
+                                        <?php } ?>
+                                    </select>
+                                </div>
+                            </div>
                             <div class="col-md-6 tw-flex tw-items-end tw-gap-2" style="padding-top:25px;">
                                 <button type="submit" class="btn btn-primary">
                                     <i class="fa fa-filter"></i> <?= _l('filter'); ?>
@@ -116,6 +128,33 @@
                         <?= form_close(); ?>
 
                         <hr />
+
+                        <?php
+                        $page = max(1, (int) ($page ?? 1));
+                        $perPage = max(1, (int) ($per_page ?? 50));
+                        $totalRows = max(0, (int) ($total_rows ?? 0));
+                        $totalPages = max(1, (int) ($total_pages ?? 1));
+                        $pageBase = (string) ($page_base ?? admin_url('siba_leads/failed'));
+                        $pageUrl = static function (int $n) use ($pageBase): string {
+                            $sep = strpos($pageBase, '?') === false ? '?' : '&';
+
+                            return $pageBase . $sep . 'page=' . $n;
+                        };
+                        $fromRow = $totalRows > 0 ? (($page - 1) * $perPage) + 1 : 0;
+                        $toRow = min($totalRows, $page * $perPage);
+                        ?>
+
+                        <?php if ($totalRows > 0) { ?>
+                            <div class="tw-flex tw-items-center tw-justify-between tw-flex-wrap tw-gap-2 tw-mb-3">
+                                <p class="text-muted tw-mb-0">
+                                    <?= e(_l('siba_leads_failed_pagination_summary', [
+                                        $fromRow,
+                                        $toRow,
+                                        $totalRows,
+                                    ])); ?>
+                                </p>
+                            </div>
+                        <?php } ?>
 
                         <?php if (empty($leads)) { ?>
                             <p class="text-center text-muted tw-py-8 tw-mb-0">
@@ -197,6 +236,56 @@
                                 </tbody>
                             </table>
                         </div>
+
+                        <?php if ($totalPages > 1) { ?>
+                            <?php
+                            $window = 2;
+                            $start = max(1, $page - $window);
+                            $end = min($totalPages, $page + $window);
+                            ?>
+                            <div class="tw-flex tw-items-center tw-justify-between tw-flex-wrap tw-gap-3 tw-mt-4">
+                                <p class="text-muted tw-mb-0">
+                                    <?= e(_l('siba_leads_failed_page_of', [$page, $totalPages])); ?>
+                                </p>
+                                <ul class="pagination tw-mb-0">
+                                    <li class="<?= $page <= 1 ? 'disabled' : ''; ?>">
+                                        <?php if ($page <= 1) { ?>
+                                            <span>«</span>
+                                        <?php } else { ?>
+                                            <a href="<?= e($pageUrl($page - 1)); ?>" rel="prev">«</a>
+                                        <?php } ?>
+                                    </li>
+                                    <?php if ($start > 1) { ?>
+                                        <li><a href="<?= e($pageUrl(1)); ?>">1</a></li>
+                                        <?php if ($start > 2) { ?>
+                                            <li class="disabled"><span>…</span></li>
+                                        <?php } ?>
+                                    <?php } ?>
+                                    <?php for ($n = $start; $n <= $end; $n++) { ?>
+                                        <li class="<?= $n === $page ? 'active' : ''; ?>">
+                                            <?php if ($n === $page) { ?>
+                                                <span><?= (int) $n; ?></span>
+                                            <?php } else { ?>
+                                                <a href="<?= e($pageUrl($n)); ?>"><?= (int) $n; ?></a>
+                                            <?php } ?>
+                                        </li>
+                                    <?php } ?>
+                                    <?php if ($end < $totalPages) { ?>
+                                        <?php if ($end < $totalPages - 1) { ?>
+                                            <li class="disabled"><span>…</span></li>
+                                        <?php } ?>
+                                        <li><a href="<?= e($pageUrl($totalPages)); ?>"><?= (int) $totalPages; ?></a></li>
+                                    <?php } ?>
+                                    <li class="<?= $page >= $totalPages ? 'disabled' : ''; ?>">
+                                        <?php if ($page >= $totalPages) { ?>
+                                            <span>»</span>
+                                        <?php } else { ?>
+                                            <a href="<?= e($pageUrl($page + 1)); ?>" rel="next">»</a>
+                                        <?php } ?>
+                                    </li>
+                                </ul>
+                            </div>
+                        <?php } ?>
                         <?php } ?>
                     </div>
                 </div>
@@ -209,10 +298,6 @@
 $(function () {
     if (typeof window.siba_leads_init_failed_jalali_filters === 'function') {
         window.siba_leads_init_failed_jalali_filters();
-    }
-    var $table = $('#siba-failed-leads-table');
-    if ($table.length && $.fn.DataTable && !$.fn.DataTable.isDataTable($table)) {
-        initDataTableInline($table);
     }
 });
 </script>

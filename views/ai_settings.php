@@ -27,29 +27,10 @@
                             </div>
                         </div>
 
-                        <!-- Execution Mode -->
-                        <div class="form-group tw-mt-4">
-                            <label class="control-label tw-font-bold"><?= _l('siba_leads_ai_execution_mode'); ?></label>
-                            <div class="tw-flex tw-gap-4 tw-mt-2">
-                                <div class="radio radio-primary radio-inline">
-                                    <input type="radio" name="ai_execution_mode" id="exec_browser" value="browser"
-                                        <?= (empty($ai_execution_mode) || $ai_execution_mode === 'browser') ? 'checked' : ''; ?>>
-                                    <label for="exec_browser">
-                                        <strong>مرورگر کاربر (غیرهمگام / Async Browser)</strong>
-                                        <span class="label label-success mleft5">توصیه شده</span>
-                                        <p class="text-muted tw-text-xs tw-mt-1 tw-mb-0">ارتباط مستقیم از مرورگر کاربر به API هوش مصنوعی؛ بدون تحریم سرور، فوق‌العاده سریع و بدون معطلی سرور.</p>
-                                    </label>
-                                </div>
-                                <div class="radio radio-primary radio-inline tw-mt-2">
-                                    <input type="radio" name="ai_execution_mode" id="exec_server" value="server"
-                                        <?= ($ai_execution_mode === 'server') ? 'checked' : ''; ?>>
-                                    <label for="exec_server">
-                                        <strong>سرور (Server cURL)</strong>
-                                        <p class="text-muted tw-text-xs tw-mt-1 tw-mb-0">ارسال درخواست توسط cURL سرور PHP.</p>
-                                    </label>
-                                </div>
-                            </div>
-                        </div>
+                        <input type="hidden" name="ai_execution_mode" value="server">
+                        <p class="text-muted tw-text-sm tw-mb-3">
+                            <?= _l('siba_leads_ai_settings_server_only_help'); ?>
+                        </p>
 
                         <hr>
 
@@ -66,9 +47,9 @@
                                         name="gemini_api_key"
                                         id="gemini_api_key"
                                         class="form-control"
-                                        value="<?= e($gemini_api_key ?? ''); ?>"
+                                        value=""
                                         autocomplete="new-password"
-                                        placeholder="">
+                                        placeholder="<?= e(!empty($gemini_key_configured) ? _l('siba_leads_ai_settings_api_key_keep') : 'AIza…'); ?>">
                                     <span class="input-group-btn">
                                         <button type="button" class="btn btn-default siba-toggle-password" data-target="#gemini_api_key" tabindex="-1">
                                             <i class="fa fa-eye"></i>
@@ -78,6 +59,7 @@
                                 <p class="text-muted tw-text-sm tw-mt-2 tw-mb-0">
                                     <?php if (!empty($gemini_key_configured)) { ?>
                                         <span class="text-success"><i class="fa fa-check-circle"></i> <?= _l('siba_leads_ai_settings_api_key_set'); ?></span>
+                                        — <?= _l('siba_leads_ai_settings_api_key_help'); ?>
                                     <?php } else { ?>
                                         <span class="text-danger"><i class="fa fa-exclamation-circle"></i> <?= _l('siba_leads_ai_settings_api_key_missing'); ?></span>
                                     <?php } ?>
@@ -89,11 +71,11 @@
                                     <?= render_input(
                                         'gemini_model',
                                         'siba_leads_ai_settings_gemini_model',
-                                        $gemini_model ?? 'gemini-3.8-flash',
+                                        $gemini_model ?? 'gemini-2.5-flash',
                                         'text',
-                                        ['placeholder' => 'gemini-3.8-flash']
+                                        ['placeholder' => 'gemini-2.5-flash']
                                     ); ?>
-                                    <p class="text-muted tw-text-xs">مدل پیشنهادی: <code>gemini-3.8-flash</code></p>
+                                    <p class="text-muted tw-text-xs">مدل پیشنهادی: <code>gemini-2.5-flash</code></p>
                                 </div>
                                 <div class="col-md-3">
                                     <?= render_input(
@@ -108,9 +90,9 @@
                                     <?= render_input(
                                         'gemini_max_tokens',
                                         'siba_leads_ai_settings_gemini_max_tokens',
-                                        $gemini_max_tokens ?? 50000,
+                                        $gemini_max_tokens ?? 8192,
                                         'number',
-                                        ['step' => '1000', 'min' => '1000']
+                                        ['step' => '256', 'min' => '256']
                                     ); ?>
                                 </div>
                             </div>

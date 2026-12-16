@@ -18,6 +18,22 @@ class Siba_leads_ai_call_guide
     public const DEFAULT_MODEL  = 'recursive/flint-v1.0:free';
     public const API_URL        = 'https://openrouter.ai/api/v1/chat/completions';
 
+    public const PROVIDER_GEMINI          = 'gemini';
+    public const PROVIDER_OPENROUTER      = 'openrouter';
+
+    public const OPTION_PROVIDER          = 'siba_leads_ai_provider';
+    public const OPTION_GEMINI_KEY        = 'siba_leads_gemini_api_key';
+    public const OPTION_GEMINI_MODEL      = 'siba_leads_gemini_model';
+    public const OPTION_GEMINI_TEMP       = 'siba_leads_gemini_temperature';
+    public const OPTION_GEMINI_MAX_TOKENS = 'siba_leads_gemini_max_tokens';
+    public const OPTION_EXEC_MODE         = 'siba_leads_ai_execution_mode';
+
+    // API keys are never stored in source — only via Siba Leads → AI settings (DB option).
+    public const DEFAULT_GEMINI_MODEL     = 'gemini-2.5-flash';
+    public const DEFAULT_GEMINI_TEMP      = 0.2;
+    public const DEFAULT_GEMINI_MAX_TOKENS = 8192;
+    public const GEMINI_API_BASE          = 'https://generativelanguage.googleapis.com/v1beta/models/';
+
     /** Perfex Tasks_model::STATUS_COMPLETE */
     private const TASK_STATUS_COMPLETE = 5;
 
@@ -27,9 +43,11 @@ class Siba_leads_ai_call_guide
     private const MIN_SAMPLE_CUSTOMERS = 5;
 
     /**
-     * @return array{success:bool,content?:string,prompt?:string,message?:string,job_group?:array}
+     * Prepares full prompt and metadata for lead, suitable for browser async or server execution.
+     *
+     * @return array<string,mixed>
      */
-    public function generate_for_lead(int $leadId): array
+    public function prepare_lead_payload(int $leadId): array
     {
         if ($leadId < 1) {
             return ['success' => false, 'message' => _l('siba_leads_ai_call_guide_invalid_lead')];
@@ -44,11 +62,7 @@ class Siba_leads_ai_call_guide
 
         $leadArr = is_object($lead) ? (array) $lead : $lead;
         $jobGroupId = (int) ($leadArr['job_group_id'] ?? 0);
-        if ($jobGroupId < 1) {
-            return ['success' => false, 'message' => _l('siba_leads_ai_call_guide_no_job_group')];
-        }
-
-        $insights   = $this->job_group_insights($jobGroupId);
+        $insights   = $jobGroupId > 0 ? $this->job_group_insights($jobGroupId) : $this->fallback_job_group_insights();
         $timeline   = $this->lead_timeline_items($leadId);
         $leadCtx    = $this->build_lead_context($leadArr, $leadId);
         $strategy   = $this->classify_sales_strategy($leadCtx, $timeline, $insights);
@@ -64,13 +78,60 @@ class Siba_leads_ai_call_guide
             ];
         }
 
-        $chat = $this->call_openrouter($prompt, $apiKey);
+        $provider = $this->provider();
+        $model    = $this->model();
+
+        // Never return api_key to callers — browser/async clients must not receive secrets.
+        return [
+            'success'           => true,
+            'lead_id'           => $leadId,
+            'provider'          => $provider,
+            'async_browser'     => false,
+            'endpoint'          => $this->endpoint_url($provider, $model),
+            'model'             => $model,
+            'temperature'       => $this->temperature(),
+            'max_output_tokens' => $this->max_output_tokens(),
+            'prompt'            => $prompt,
+            'job_group'         => $insights,
+        ];
+    }
+
+    /**
+     * @return array{success:bool,content?:string,prompt?:string,message?:string,job_group?:array}
+     */
+    public function generate_for_lead(int $leadId): array
+    {
+        $payload = $this->prepare_lead_payload($leadId);
+        if (empty($payload['success'])) {
+            return $payload;
+        }
+
+        $prompt   = (string) $payload['prompt'];
+        $apiKey   = $this->api_key();
+        $model    = (string) $payload['model'];
+        $provider = (string) $payload['provider'];
+
+        if ($apiKey === '') {
+            return [
+                'success'   => false,
+                'message'   => _l('siba_leads_ai_call_guide_no_api_key'),
+                'prompt'    => $prompt,
+                'job_group' => $payload['job_group'] ?? [],
+            ];
+        }
+
+        if ($provider === self::PROVIDER_GEMINI) {
+            $chat = $this->call_gemini($prompt, $apiKey, $model);
+        } else {
+            $chat = $this->call_openrouter($prompt, $apiKey);
+        }
+
         if (empty($chat['success'])) {
             return [
                 'success'   => false,
                 'message'   => (string) ($chat['message'] ?? _l('siba_leads_ai_call_guide_api_error')),
                 'prompt'    => $prompt,
-                'job_group' => $insights,
+                'job_group' => $payload['job_group'] ?? [],
             ];
         }
 
@@ -78,29 +139,103 @@ class Siba_leads_ai_call_guide
             'success'   => true,
             'content'   => (string) $chat['content'],
             'prompt'    => $prompt,
-            'job_group' => $insights,
+            'job_group' => $payload['job_group'] ?? [],
         ];
+    }
+
+    public function provider(): string
+    {
+        $p = trim((string) get_option(self::OPTION_PROVIDER));
+        if ($p !== '') {
+            return $p;
+        }
+
+        return self::PROVIDER_GEMINI;
+    }
+
+    public function execution_mode(): string
+    {
+        // Always server-side: browser mode would require exposing API keys to staff browsers.
+        return 'server';
     }
 
     public function api_key(): string
     {
-        $key = trim((string) get_option(self::OPTION_API_KEY));
-        if ($key !== '') {
-            return $key;
-        }
-        $env = getenv('SIBA_OPENROUTER_API_KEY');
-        if (is_string($env) && trim($env) !== '') {
-            return trim($env);
+        if ($this->provider() === self::PROVIDER_GEMINI) {
+            return trim((string) get_option(self::OPTION_GEMINI_KEY));
         }
 
-        return '';
+        return trim((string) get_option(self::OPTION_API_KEY));
     }
 
     public function model(): string
     {
+        if ($this->provider() === self::PROVIDER_GEMINI) {
+            $model = trim((string) get_option(self::OPTION_GEMINI_MODEL));
+
+            return $model !== '' ? $model : self::DEFAULT_GEMINI_MODEL;
+        }
+
         $model = trim((string) get_option(self::OPTION_MODEL));
 
         return $model !== '' ? $model : self::DEFAULT_MODEL;
+    }
+
+    public function temperature(): float
+    {
+        $t = get_option(self::OPTION_GEMINI_TEMP);
+        if ($t !== false && $t !== null && $t !== '') {
+            return (float) $t;
+        }
+
+        return self::DEFAULT_GEMINI_TEMP;
+    }
+
+    public function max_output_tokens(): int
+    {
+        $m = get_option(self::OPTION_GEMINI_MAX_TOKENS);
+        if ($m !== false && $m !== null && $m !== '') {
+            return (int) $m;
+        }
+
+        return self::DEFAULT_GEMINI_MAX_TOKENS;
+    }
+
+    public function endpoint_url(string $provider = '', string $model = ''): string
+    {
+        $provider = $provider !== '' ? $provider : $this->provider();
+        $model    = $model !== '' ? $model : $this->model();
+
+        if ($provider === self::PROVIDER_GEMINI) {
+            return self::GEMINI_API_BASE . rawurlencode($model) . ':generateContent';
+        }
+
+        return self::API_URL;
+    }
+
+    /**
+     * Fallback insights for leads without an assigned job group.
+     *
+     * @return array<string,mixed>
+     */
+    public function fallback_job_group_insights(): array
+    {
+        return [
+            'job_group_id'            => 0,
+            'job_group_name'          => 'نامشخص',
+            'best_seller'             => null,
+            'best_seller_id'          => null,
+            'best_seller_customers'   => null,
+            'avg_receipt_historical'  => null,
+            'purchasing_customers'    => null,
+            'receipt_count'           => null,
+            'sample_ok'               => false,
+            'confidence'              => 'کم',
+            'products'                => [],
+            'copurchase'              => [],
+            'data_gaps'               => ['گروه شغلی برای این سرنخ هنوز مشخص نشده است.'],
+            'evidence_notes'          => [],
+        ];
     }
 
     /**
@@ -1116,6 +1251,81 @@ class Siba_leads_ai_call_guide
         }
 
         return number_format($amount, 0, '.', ',') . ' ریال';
+    }
+
+    /**
+     * @return array{success:bool,content?:string,message?:string}
+     */
+    public function call_gemini(string $prompt, string $apiKey, string $model = ''): array
+    {
+        if (!function_exists('curl_init')) {
+            return ['success' => false, 'message' => _l('siba_leads_ai_call_guide_curl_missing')];
+        }
+
+        if ($model === '') {
+            $model = $this->model();
+        }
+
+        $url = self::GEMINI_API_BASE . rawurlencode($model) . ':generateContent?key=' . rawurlencode($apiKey);
+        $payload = [
+            'contents' => [
+                [
+                    'parts' => [
+                        [
+                            'text' => $prompt,
+                        ],
+                    ],
+                ],
+            ],
+            'generationConfig' => [
+                'temperature'     => $this->temperature(),
+                'maxOutputTokens' => $this->max_output_tokens(),
+            ],
+        ];
+
+        $headers = [
+            'Content-Type: application/json',
+            'x-goog-api-key: ' . $apiKey,
+        ];
+        $body = json_encode($payload, JSON_UNESCAPED_UNICODE);
+
+        $verifySsl = $this->ssl_verify_enabled();
+        $result = $this->curl_post($url, $headers, $body, $verifySsl);
+        if (!$result['ok'] && $verifySsl && $this->is_ssl_cert_error($result['errno'], $result['error'])) {
+            $result = $this->curl_post($url, $headers, $body, false);
+        }
+
+        if (!$result['ok']) {
+            return ['success' => false, 'message' => 'cURL: ' . $result['error']];
+        }
+
+        $decoded = json_decode((string) $result['raw'], true);
+        if (!is_array($decoded)) {
+            return ['success' => false, 'message' => _l('siba_leads_ai_call_guide_api_error') . ' (HTTP ' . $result['code'] . ')'];
+        }
+
+        if ($result['code'] >= 400 || !empty($decoded['error'])) {
+            $msg = (string) ($decoded['error']['message'] ?? ('HTTP ' . $result['code']));
+
+            return ['success' => false, 'message' => $msg];
+        }
+
+        $parts = $decoded['candidates'][0]['content']['parts'] ?? [];
+        $text  = '';
+        foreach ($parts as $p) {
+            if (!empty($p['text']) && empty($p['thought'])) {
+                $text .= ($text !== '' ? "\n" : '') . $p['text'];
+            }
+        }
+        if (trim($text) === '' && !empty($parts[0]['text'])) {
+            $text = (string) $parts[0]['text'];
+        }
+
+        if (trim($text) === '') {
+            return ['success' => false, 'message' => _l('siba_leads_ai_call_guide_empty_response')];
+        }
+
+        return ['success' => true, 'content' => $text];
     }
 
     /**

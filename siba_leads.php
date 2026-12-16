@@ -5,13 +5,13 @@ defined('BASEPATH') or exit('No direct script access allowed');
 /*
 Module Name: Siba Leads
 Description: Lead extensions without changing Perfex core.
-Version: 1.2.5
+Version: 1.2.8
 Requires at least: 3.0.*
 Author: Siba
 */
 
 define('SIBA_LEADS_MODULE_NAME', 'siba_leads');
-define('SIBA_LEADS_VERSION', '1.2.5');
+define('SIBA_LEADS_VERSION', '1.2.8');
 hooks()->add_action('admin_init', 'siba_leads_sync_release_version', 99);
 define('SIBA_LEADS_REPOSITORY', 'https://github.com/web3sibasoft-ai/siba-leads.git');
 // Temporary: show maintenance page on all admin leads pages. Set to false to restore.
@@ -68,10 +68,81 @@ hooks()->add_filter('not_importable_leads_fields', 'siba_leads_not_importable_le
 hooks()->add_filter('before_create_staff_member', 'siba_leads_didar_filter_staff_didar_id');
 hooks()->add_filter('before_update_staff_member', 'siba_leads_didar_filter_staff_didar_id');
 hooks()->add_action('app_admin_footer', 'siba_leads_didar_inject_staff_didar_id_field');
+hooks()->add_action('siba_sms_register_patterns', 'siba_leads_register_sms_patterns');
+hooks()->add_action('admin_init', 'siba_leads_ensure_intro_sms_option', 5);
+hooks()->add_action('admin_init', 'siba_leads_flush_pending_intro_sms', 90);
+hooks()->add_action('after_cron_run', 'siba_leads_cron_auto_intro_sms');
 
+register_cron_task('siba_leads_cron_auto_intro_sms');
 
 register_activation_hook(SIBA_LEADS_MODULE_NAME, 'siba_leads_module_activation_hook');
 register_language_files(SIBA_LEADS_MODULE_NAME, [SIBA_LEADS_MODULE_NAME]);
+
+/**
+ * Ensure Siba SMS intro-mode option exists even if siba_sms was activated earlier.
+ */
+function siba_leads_ensure_intro_sms_option(): void
+{
+    if (get_option('siba_sms_lead_intro_mode') === false) {
+        add_option('siba_sms_lead_intro_mode', 'manual');
+    }
+}
+
+/**
+ * Opportunistically flush a few pending automated intro SMS jobs while staff browse admin.
+ */
+function siba_leads_flush_pending_intro_sms(): void
+{
+    if (!function_exists('siba_leads_intro_sms_is_automated') || !siba_leads_intro_sms_is_automated()) {
+        return;
+    }
+    if (!function_exists('siba_leads_process_pending_intro_sms')) {
+        return;
+    }
+
+    $last = (int) get_option('siba_leads_intro_sms_flush_at');
+    if ($last > 0 && (time() - $last) < 20) {
+        return;
+    }
+    update_option('siba_leads_intro_sms_flush_at', (string) time());
+    siba_leads_process_pending_intro_sms(5);
+}
+
+/**
+ * Hook bridge: pattern registration lives in the intro SMS helper.
+ */
+if (!function_exists('siba_leads_register_sms_patterns')) {
+    function siba_leads_register_sms_patterns(): void
+    {
+        if (!function_exists('siba_leads_load_helpers')) {
+            return;
+        }
+        siba_leads_load_helpers();
+        // Re-check after helper load — helper defines the real implementation.
+        $helper = __DIR__ . '/helpers/siba_leads_intro_sms_helper.php';
+        if (is_file($helper)) {
+            require_once $helper;
+        }
+        if (function_exists('siba_sms_register_pattern')) {
+            if (!defined('SIBA_LEADS_SMS_PATTERN_AGENT_INTRO')) {
+                define('SIBA_LEADS_SMS_PATTERN_AGENT_INTRO', 'siba_leads_agent_intro');
+            }
+            siba_sms_register_pattern([
+                'key'         => SIBA_LEADS_SMS_PATTERN_AGENT_INTRO,
+                'label'       => _l('siba_leads_sms_pattern_agent_intro'),
+                'description' => _l('siba_leads_sms_pattern_agent_intro_desc'),
+                'sample'      => 'سلام من %agent_name% هستم با شماره %agent_phone% داخلی %agent_extension% تماس بگیرید',
+                'variables'   => [
+                    'agent_name'      => 'string',
+                    'agent_phone'     => 'string',
+                    'agent_extension' => 'string',
+                ],
+                'module' => SIBA_LEADS_MODULE_NAME,
+                'event'  => 'sale_agent_introduction',
+            ]);
+        }
+    }
+}
 
 function siba_leads_module_activation_hook()
 {
@@ -732,7 +803,22 @@ function siba_leads_load_admin_js()
     echo '<script>window.sibaLeadsAiCallGuideClose = ' . json_encode(_l('close'), JSON_UNESCAPED_UNICODE) . ';</script>';
     echo '<script>window.sibaLeadsAiCallGuideError = ' . json_encode(_l('siba_leads_ai_call_guide_api_error'), JSON_UNESCAPED_UNICODE) . ';</script>';
     echo '<script>window.sibaLeadsAiCallGuideDenied = ' . json_encode(_l('siba_leads_ai_call_guide_denied'), JSON_UNESCAPED_UNICODE) . ';</script>';
-    echo '<script src="' . module_dir_url(SIBA_LEADS_MODULE_NAME, 'assets/js/siba_leads.js?v=1.2.1-job-subgroup') . '"></script>';
+    echo '<script>window.sibaLeadsIntroSmsLabels = ' . json_encode([
+        'confirm'   => _l('siba_leads_intro_sms_confirm'),
+        'sending'   => _l('siba_leads_intro_sms_sending'),
+        'success'   => _l('siba_leads_intro_sms_sent_success'),
+        'failed'    => _l('siba_leads_intro_sms_send_failed'),
+        'sent'      => _l('siba_leads_intro_sms_sent'),
+        'notSent'   => _l('siba_leads_intro_sms_not_sent'),
+        'send'      => _l('siba_leads_intro_sms_send'),
+        'manualOnly'=> _l('siba_leads_intro_sms_manual_only'),
+        'denied'    => _l('siba_leads_intro_sms_denied'),
+    ], JSON_UNESCAPED_UNICODE) . ';</script>';
+    echo '<script>window.sibaLeadsIntroSmsMode = ' . json_encode(
+        function_exists('siba_leads_intro_sms_mode') ? siba_leads_intro_sms_mode() : 'manual',
+        JSON_UNESCAPED_UNICODE
+    ) . ';</script>';
+    echo '<script src="' . module_dir_url(SIBA_LEADS_MODULE_NAME, 'assets/js/siba_leads.js?v=' . SIBA_LEADS_VERSION . '.' . filemtime(__DIR__ . '/assets/js/siba_leads.js')) . '"></script>';
 }
 
 function siba_leads_action_links($actions)
@@ -776,6 +862,24 @@ function siba_leads_sync_release_version(): void
     }
     if (get_option('siba_leads_openrouter_ssl_verify') === false) {
         add_option('siba_leads_openrouter_ssl_verify', '1');
+    }
+    if (get_option('siba_leads_ai_provider') === false) {
+        add_option('siba_leads_ai_provider', 'gemini');
+    }
+    if (get_option('siba_leads_ai_execution_mode') === false) {
+        add_option('siba_leads_ai_execution_mode', 'server');
+    }
+    if (get_option('siba_leads_gemini_api_key') === false) {
+        add_option('siba_leads_gemini_api_key', '');
+    }
+    if (get_option('siba_leads_gemini_model') === false) {
+        add_option('siba_leads_gemini_model', 'gemini-2.5-flash');
+    }
+    if (get_option('siba_leads_gemini_temperature') === false) {
+        add_option('siba_leads_gemini_temperature', '0.2');
+    }
+    if (get_option('siba_leads_gemini_max_tokens') === false) {
+        add_option('siba_leads_gemini_max_tokens', '8192');
     }
 }
 

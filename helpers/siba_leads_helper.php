@@ -11,6 +11,7 @@ require_once __DIR__ . '/siba_leads_website_payload_helper.php';
 require_once __DIR__ . '/siba_leads_reports_helper.php';
 require_once __DIR__ . '/siba_leads_timeline_helper.php';
 require_once __DIR__ . '/siba_leads_didar_helper.php';
+require_once __DIR__ . '/siba_leads_intro_sms_helper.php';
 
 /**
  * Ensure Jalali view helpers from siba_license are loaded.
@@ -530,6 +531,11 @@ function siba_leads_lead_extra_columns(): array
         'siba_failure_reason_id'    => 'INT(11) NULL DEFAULT NULL',
         'siba_failed_from_status'   => 'INT(11) NULL DEFAULT NULL',
         'siba_failure_description'  => 'TEXT NULL DEFAULT NULL',
+        'siba_intro_sms_sent_at'    => 'DATETIME NULL DEFAULT NULL',
+        'siba_intro_sms_sent_by'    => 'INT(11) NULL DEFAULT NULL',
+        'siba_intro_sms_trigger'    => "varchar(20) NULL DEFAULT NULL",
+        'siba_intro_sms_call_id'    => 'INT(11) NULL DEFAULT NULL',
+        'siba_intro_sms_pending_call_id' => 'INT(11) NULL DEFAULT NULL',
     ];
 }
 
@@ -587,8 +593,8 @@ function siba_leads_ensure_lead_columns(): void
         return;
     }
 
-    // Schema version: bump when additive lead columns are introduced (e.g. industry_plan).
-    $schemaVersion = 4;
+    // Schema version: bump when additive lead columns are introduced (e.g. intro SMS).
+    $schemaVersion = 5;
     $currentVersion = (int) get_option('siba_leads_schema_version');
     if ($currentVersion >= $schemaVersion && get_option('siba_leads_columns_ready') === '1') {
         $done = true;

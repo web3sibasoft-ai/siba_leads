@@ -23,7 +23,7 @@ class Siba_leads extends AdminController
             if (!is_admin()) {
                 access_denied(SIBA_LEADS_MODULE_NAME);
             }
-        } elseif (!in_array($method, ['validate_phone', 'get_cities', 'timeline', 'kanban_card_details', 'ai_call_guide'], true)) {
+        } elseif (!in_array($method, ['validate_phone', 'get_cities', 'timeline', 'kanban_card_details', 'ai_call_guide', 'send_intro_sms'], true)) {
             if (!is_admin() && !staff_can('view', SIBA_LEADS_MODULE_NAME)) {
                 access_denied(SIBA_LEADS_MODULE_NAME);
             }
@@ -372,7 +372,7 @@ class Siba_leads extends AdminController
     }
 
     /**
-     * Failed leads archive with filters.
+     * Failed leads archive with filters and PHP pagination.
      */
     public function failed()
     {
@@ -401,9 +401,75 @@ class Siba_leads extends AdminController
         $leadsT  = $prefix . 'leads';
         $reasonT = $prefix . 'siba_leads_failure_reasons';
 
-        $this->db->select($leadsT . '.*, r.title as reason_title, r.color as reason_color');
+        $optionLimit = (int) get_option('tables_pagination_limit');
+        $perPage = (int) $this->input->get('per_page');
+        if (!in_array($perPage, [25, 50, 100], true)) {
+            $perPage = in_array($optionLimit, [25, 50, 100], true) ? $optionLimit : 50;
+        }
+
+        // Count without reason join — filters only touch leads columns.
+        $this->applyFailedLeadsFilters($filters, $leadsT, $reasonT, false);
+        $totalRows = (int) $this->db->count_all_results();
+        $totalPages = max(1, (int) ceil($totalRows / max(1, $perPage)));
+        $page = max(1, min($totalPages, (int) $this->input->get('page')));
+        $offset = ($page - 1) * $perPage;
+
+        $this->applyFailedLeadsFilters($filters, $leadsT, $reasonT, true);
+        $this->db->select(
+            $leadsT . '.id, '
+            . $leadsT . '.name, '
+            . $leadsT . '.company, '
+            . $leadsT . '.phonenumber, '
+            . $leadsT . '.assigned, '
+            . $leadsT . '.siba_failure_description, '
+            . $leadsT . '.siba_outcome_how, '
+            . $leadsT . '.siba_outcome_by, '
+            . $leadsT . '.siba_outcome_at, '
+            . 'r.title as reason_title, r.color as reason_color'
+        );
+        $this->db->order_by($leadsT . '.siba_outcome_at', 'DESC');
+        $this->db->order_by($leadsT . '.id', 'DESC');
+        $this->db->limit($perPage, $offset);
+        $leads = $this->db->get()->result_array();
+
+        $query = array_filter([
+            'reason_id'  => $filters['reason_id'] > 0 ? $filters['reason_id'] : null,
+            'outcome_by' => $filters['outcome_by'] > 0 ? $filters['outcome_by'] : null,
+            'assigned'   => $filters['assigned'] > 0 ? $filters['assigned'] : null,
+            'date_from'  => $filters['date_from'] !== '' ? $filters['date_from'] : null,
+            'date_to'    => $filters['date_to'] !== '' ? $filters['date_to'] : null,
+            'q'          => $filters['q'] !== '' ? $filters['q'] : null,
+            'per_page'   => $perPage !== 50 ? $perPage : null,
+        ], static function ($v) {
+            return $v !== null && $v !== '';
+        });
+
+        $data['title']      = _l('siba_leads_failed');
+        $data['leads']      = $leads;
+        $data['filters']    = $filters;
+        $data['reasons']    = $this->siba_leads_failure_reasons_model->get();
+        $data['staff']      = $this->staff_model->get('', ['active' => 1, 'is_not_staff' => 0]);
+        $data['page']       = $page;
+        $data['per_page']   = $perPage;
+        $data['total_rows'] = $totalRows;
+        $data['total_pages']= $totalPages;
+        $data['page_base']  = admin_url('siba_leads/failed' . ($query ? ('?' . http_build_query($query)) : ''));
+
+        $this->load->view('siba_leads/failed/manage', $data);
+    }
+
+    /**
+     * Shared FROM/WHERE for failed-leads archive (count + page fetch).
+     * Normalizes Jalali date filters in-place when they parse successfully.
+     *
+     * @param bool $joinReason Join failure-reasons for title/color on list rows only.
+     */
+    private function applyFailedLeadsFilters(array &$filters, string $leadsT, string $reasonT, bool $joinReason = true): void
+    {
         $this->db->from($leadsT);
-        $this->db->join($reasonT . ' r', 'r.id = ' . $leadsT . '.siba_failure_reason_id', 'left');
+        if ($joinReason) {
+            $this->db->join($reasonT . ' r', 'r.id = ' . $leadsT . '.siba_failure_reason_id', 'left');
+        }
         $this->db->group_start();
         $this->db->where($leadsT . '.lost', 1);
         $this->db->or_where($leadsT . '.siba_outcome', 'failed');
@@ -432,7 +498,6 @@ class Siba_leads extends AdminController
             $from = function_exists('to_sql_date_custom')
                 ? to_sql_date_custom($fromRaw)
                 : to_sql_date($fromRaw);
-            // Only query with a real Gregorian SQL date.
             if (is_string($from) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $from)) {
                 $this->db->where($leadsT . '.siba_outcome_at >=', $from . ' 00:00:00');
                 if (function_exists('to_view_date_custom')) {
@@ -477,18 +542,6 @@ class Siba_leads extends AdminController
             $this->db->or_like($leadsT . '.siba_failure_description', $q);
             $this->db->group_end();
         }
-
-        $this->db->order_by($leadsT . '.siba_outcome_at', 'DESC');
-        $this->db->order_by($leadsT . '.id', 'DESC');
-        $leads = $this->db->get()->result_array();
-
-        $data['title']   = _l('siba_leads_failed');
-        $data['leads']   = $leads;
-        $data['filters'] = $filters;
-        $data['reasons'] = $this->siba_leads_failure_reasons_model->get();
-        $data['staff']   = $this->staff_model->get('', ['active' => 1, 'is_not_staff' => 0]);
-
-        $this->load->view('siba_leads/failed/manage', $data);
     }
 
     /**
@@ -1288,6 +1341,70 @@ class Siba_leads extends AdminController
     }
 
     /**
+     * Manually send sale-agent introduction SMS for a lead.
+     *
+     * @param int $id Lead id
+     */
+    public function send_intro_sms($id = 0)
+    {
+        if (!$this->input->is_ajax_request()) {
+            show_404();
+        }
+
+        // Sending SMS is a write action — require edit (or admin), not view-only.
+        if (!is_admin() && !staff_can('edit', SIBA_LEADS_MODULE_NAME)) {
+            ajax_access_denied();
+        }
+
+        $id = (int) $id;
+        if ($id < 1 || !siba_leads_can_manage_lead($id)) {
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode([
+                'success' => false,
+                'message' => _l('siba_leads_intro_sms_denied'),
+            ], JSON_UNESCAPED_UNICODE);
+
+            return;
+        }
+
+        if (!function_exists('siba_leads_intro_sms_send')) {
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode([
+                'success' => false,
+                'message' => _l('siba_leads_intro_sms_core_missing'),
+            ], JSON_UNESCAPED_UNICODE);
+
+            return;
+        }
+
+        if (function_exists('siba_leads_intro_sms_is_automated') && siba_leads_intro_sms_is_automated()) {
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode([
+                'success' => false,
+                'message' => _l('siba_leads_intro_sms_manual_only'),
+                'mode'    => 'automated',
+            ], JSON_UNESCAPED_UNICODE);
+
+            return;
+        }
+
+        $result = siba_leads_intro_sms_send($id, [
+            'staff_id' => (int) get_staff_user_id(),
+            'trigger'  => 'manual',
+        ]);
+
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode([
+            'success'      => !empty($result['success']),
+            'already_sent' => !empty($result['already_sent']),
+            'message'      => (string) ($result['message'] ?? ''),
+            'sent_at'      => (string) ($result['sent_at'] ?? ''),
+            'lead_id'      => $id,
+            'mode'         => function_exists('siba_leads_intro_sms_mode') ? siba_leads_intro_sms_mode() : 'manual',
+        ], JSON_UNESCAPED_UNICODE);
+    }
+
+    /**
      * JSON urgency payload for live kanban card updates (e.g. after task due date change).
      *
      * @param int $id Lead id
@@ -1648,24 +1765,57 @@ class Siba_leads extends AdminController
     }
 
     /**
-     * AI call-guide (OpenRouter) settings — API key + model.
+     * AI call-guide settings — Gemini / OpenRouter keys live only in DB options.
      */
     public function ai_settings()
     {
+        $this->load->library('siba_leads/Siba_leads_ai_call_guide', null, 'siba_leads_ai_call_guide');
+
         if ($this->input->post('save_ai_settings')) {
-            $postedKey = trim((string) $this->input->post('openrouter_api_key'));
-            if ($postedKey !== '') {
-                update_option('siba_leads_openrouter_api_key', $postedKey);
+            $provider = strtolower(trim((string) $this->input->post('ai_provider')));
+            if (!in_array($provider, [
+                Siba_leads_ai_call_guide::PROVIDER_GEMINI,
+                Siba_leads_ai_call_guide::PROVIDER_OPENROUTER,
+            ], true)) {
+                $provider = Siba_leads_ai_call_guide::PROVIDER_GEMINI;
+            }
+            update_option(Siba_leads_ai_call_guide::OPTION_PROVIDER, $provider);
+            // Browser mode is disabled — keys must never leave the server.
+            update_option(Siba_leads_ai_call_guide::OPTION_EXEC_MODE, 'server');
+
+            $geminiKey = trim((string) $this->input->post('gemini_api_key'));
+            if ($geminiKey !== '') {
+                update_option(Siba_leads_ai_call_guide::OPTION_GEMINI_KEY, $geminiKey);
             }
 
-            $this->load->library('siba_leads/Siba_leads_ai_call_guide', null, 'siba_leads_ai_call_guide');
-            $defaultModel = Siba_leads_ai_call_guide::DEFAULT_MODEL;
+            $geminiModel = trim((string) $this->input->post('gemini_model'));
+            if ($geminiModel === '') {
+                $geminiModel = Siba_leads_ai_call_guide::DEFAULT_GEMINI_MODEL;
+            }
+            update_option(Siba_leads_ai_call_guide::OPTION_GEMINI_MODEL, $geminiModel);
+
+            $temp = (float) $this->input->post('gemini_temperature');
+            if ($temp < 0) {
+                $temp = 0;
+            }
+            if ($temp > 1) {
+                $temp = 1;
+            }
+            update_option(Siba_leads_ai_call_guide::OPTION_GEMINI_TEMP, (string) $temp);
+
+            $maxTokens = max(256, (int) $this->input->post('gemini_max_tokens'));
+            update_option(Siba_leads_ai_call_guide::OPTION_GEMINI_MAX_TOKENS, (string) $maxTokens);
+
+            $postedKey = trim((string) $this->input->post('openrouter_api_key'));
+            if ($postedKey !== '') {
+                update_option(Siba_leads_ai_call_guide::OPTION_API_KEY, $postedKey);
+            }
 
             $model = trim((string) $this->input->post('openrouter_model'));
             if ($model === '') {
-                $model = $defaultModel;
+                $model = Siba_leads_ai_call_guide::DEFAULT_MODEL;
             }
-            update_option('siba_leads_openrouter_model', $model);
+            update_option(Siba_leads_ai_call_guide::OPTION_MODEL, $model);
 
             update_option(
                 'siba_leads_openrouter_ssl_verify',
@@ -1676,13 +1826,16 @@ class Siba_leads extends AdminController
             redirect(admin_url('siba_leads/ai_settings'));
         }
 
-        $this->load->library('siba_leads/Siba_leads_ai_call_guide', null, 'siba_leads_ai_call_guide');
-        $defaultModel = Siba_leads_ai_call_guide::DEFAULT_MODEL;
+        $geminiKey = trim((string) get_option(Siba_leads_ai_call_guide::OPTION_GEMINI_KEY));
+        $geminiModel = trim((string) get_option(Siba_leads_ai_call_guide::OPTION_GEMINI_MODEL));
+        if ($geminiModel === '') {
+            $geminiModel = Siba_leads_ai_call_guide::DEFAULT_GEMINI_MODEL;
+        }
 
-        $apiKey = trim((string) get_option('siba_leads_openrouter_api_key'));
-        $model  = trim((string) get_option('siba_leads_openrouter_model'));
+        $apiKey = trim((string) get_option(Siba_leads_ai_call_guide::OPTION_API_KEY));
+        $model  = trim((string) get_option(Siba_leads_ai_call_guide::OPTION_MODEL));
         if ($model === '') {
-            $model = $defaultModel;
+            $model = Siba_leads_ai_call_guide::DEFAULT_MODEL;
         }
 
         $sslOpt = get_option('siba_leads_openrouter_ssl_verify');
@@ -1694,7 +1847,24 @@ class Siba_leads extends AdminController
             $sslVerify = (string) $sslOpt === '1';
         }
 
+        $provider = trim((string) get_option(Siba_leads_ai_call_guide::OPTION_PROVIDER));
+        if ($provider === '') {
+            $provider = Siba_leads_ai_call_guide::PROVIDER_GEMINI;
+        }
+
         $data['title']                 = _l('siba_leads_ai_settings');
+        $data['ai_provider']           = $provider;
+        $data['ai_execution_mode']     = 'server';
+        $data['gemini_key_configured'] = $geminiKey !== '';
+        $data['gemini_model']          = $geminiModel;
+        $data['gemini_temperature']    = get_option(Siba_leads_ai_call_guide::OPTION_GEMINI_TEMP);
+        if ($data['gemini_temperature'] === false || $data['gemini_temperature'] === null || $data['gemini_temperature'] === '') {
+            $data['gemini_temperature'] = Siba_leads_ai_call_guide::DEFAULT_GEMINI_TEMP;
+        }
+        $data['gemini_max_tokens'] = get_option(Siba_leads_ai_call_guide::OPTION_GEMINI_MAX_TOKENS);
+        if ($data['gemini_max_tokens'] === false || $data['gemini_max_tokens'] === null || $data['gemini_max_tokens'] === '') {
+            $data['gemini_max_tokens'] = Siba_leads_ai_call_guide::DEFAULT_GEMINI_MAX_TOKENS;
+        }
         $data['openrouter_model']      = $model;
         $data['api_key_configured']    = $apiKey !== '';
         $data['openrouter_ssl_verify'] = $sslVerify;

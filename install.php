@@ -71,6 +71,26 @@ if (get_option('siba_leads_openrouter_ssl_verify') === false) {
     add_option('siba_leads_openrouter_ssl_verify', '1');
 }
 
+// Gemini AI settings (empty key by default — set only via AI settings UI).
+if (get_option('siba_leads_ai_provider') === false) {
+    add_option('siba_leads_ai_provider', 'gemini');
+}
+if (get_option('siba_leads_ai_execution_mode') === false) {
+    add_option('siba_leads_ai_execution_mode', 'server');
+}
+if (get_option('siba_leads_gemini_api_key') === false) {
+    add_option('siba_leads_gemini_api_key', '');
+}
+if (get_option('siba_leads_gemini_model') === false) {
+    add_option('siba_leads_gemini_model', 'gemini-2.5-flash');
+}
+if (get_option('siba_leads_gemini_temperature') === false) {
+    add_option('siba_leads_gemini_temperature', '0.2');
+}
+if (get_option('siba_leads_gemini_max_tokens') === false) {
+    add_option('siba_leads_gemini_max_tokens', '8192');
+}
+
 // Temporary Didar user id on staff (UUID) — reinstall-safe
 if ($CI->db->table_exists(db_prefix() . 'staff')
     && !$CI->db->field_exists('didar_id', db_prefix() . 'staff')) {
