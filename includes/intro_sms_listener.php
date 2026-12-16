@@ -49,6 +49,9 @@ function siba_leads_listener_mark_intro_sms_pending(mysqli $mysqli, array $call,
     if (!$hasPending) {
         return;
     }
+    $queueCol=$mysqli->query("SHOW COLUMNS FROM `{$leadsTable}` LIKE 'siba_intro_sms_queue_id'");
+    $notQueued=$queueCol&&$queueCol->num_rows>0?' AND COALESCE(siba_intro_sms_queue_id,0)=0':'';
+    if($queueCol)$queueCol->free();
 
     if ($leadId < 1) {
         return;
@@ -77,8 +80,8 @@ function siba_leads_listener_mark_intro_sms_pending(mysqli $mysqli, array $call,
         "UPDATE `{$leadsTable}`
          SET siba_intro_sms_pending_call_id = ?
          WHERE id = ?
-           AND (siba_intro_sms_sent_at IS NULL OR siba_intro_sms_sent_at = '' OR siba_intro_sms_sent_at = '0000-00-00 00:00:00')
-           AND (siba_intro_sms_pending_call_id IS NULL OR siba_intro_sms_pending_call_id = 0)"
+           AND (siba_intro_sms_sent_at IS NULL OR CAST(siba_intro_sms_sent_at AS CHAR) IN ('','0000-00-00 00:00:00'))
+           AND (siba_intro_sms_pending_call_id IS NULL OR siba_intro_sms_pending_call_id = 0)".$notQueued
     );
     if (!$stmt) {
         return;

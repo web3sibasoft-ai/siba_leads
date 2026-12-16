@@ -23,7 +23,7 @@ class Siba_leads extends AdminController
             if (!is_admin()) {
                 access_denied(SIBA_LEADS_MODULE_NAME);
             }
-        } elseif (!in_array($method, ['validate_phone', 'get_cities', 'timeline', 'kanban_card_details', 'ai_call_guide', 'send_intro_sms'], true)) {
+        } elseif (!in_array($method, ['validate_phone', 'get_cities', 'timeline', 'kanban_card_details', 'ai_call_guide', 'send_intro_sms','intro_sms_status'], true)) {
             if (!is_admin() && !staff_can('view', SIBA_LEADS_MODULE_NAME)) {
                 access_denied(SIBA_LEADS_MODULE_NAME);
             }
@@ -1347,6 +1347,7 @@ class Siba_leads extends AdminController
      */
     public function send_intro_sms($id = 0)
     {
+        if(strtoupper($this->input->method())!=='POST'){show_error('Method not allowed',405);return;}
         if (!$this->input->is_ajax_request()) {
             show_404();
         }
@@ -1397,11 +1398,23 @@ class Siba_leads extends AdminController
         echo json_encode([
             'success'      => !empty($result['success']),
             'already_sent' => !empty($result['already_sent']),
+            'queued'       => !empty($result['queued']),
+            'status'       => (string)($result['status']??''),
             'message'      => (string) ($result['message'] ?? ''),
             'sent_at'      => (string) ($result['sent_at'] ?? ''),
             'lead_id'      => $id,
             'mode'         => function_exists('siba_leads_intro_sms_mode') ? siba_leads_intro_sms_mode() : 'manual',
         ], JSON_UNESCAPED_UNICODE);
+    }
+
+    public function intro_sms_status($id=0)
+    {
+        if(!$this->input->is_ajax_request()){show_404();return;}
+        if((!is_admin()&&!staff_can('view',SIBA_LEADS_MODULE_NAME)&&!staff_can('edit',SIBA_LEADS_MODULE_NAME))||!siba_leads_can_manage_lead((int)$id)){ajax_access_denied();return;}
+        $lead=siba_leads_intro_sms_get_lead((int)$id);
+        if(!$lead){show_404();return;}
+        $this->output->set_header('Cache-Control: no-store, private')->set_content_type('application/json')
+            ->set_output(json_encode(siba_leads_intro_sms_queue_result($lead),JSON_UNESCAPED_UNICODE));
     }
 
     /**

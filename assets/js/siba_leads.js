@@ -521,6 +521,30 @@
             });
     };
 
+    window.siba_leads_apply_intro_sms_status = function ($btn, resp) {
+        var labels = window.sibaLeadsIntroSmsLabels || {};
+        var state = resp.status || (resp.already_sent ? 'sent' : 'new');
+        var sent = state === 'sent', queued = state === 'pending' || state === 'processing';
+        var blocked = sent || queued || state === 'unknown' || (window.sibaLeadsIntroSmsMode || 'manual') !== 'manual';
+        var text = sent ? labels.sent : (state === 'processing' ? (labels.processing || labels.queued) : (queued ? labels.queued : (state === 'unknown' ? labels.unknown : (state === 'failed' ? labels.failedState : labels.send))));
+        $btn.removeClass('btn-success btn-default disabled').addClass(sent ? 'btn-success' : 'btn-default');
+        if (blocked) $btn.addClass('disabled');
+        $btn.attr('data-intro-status', state).attr('data-intro-sent', sent ? '1' : '0').data('intro-sent', sent ? 1 : 0);
+        $btn.find('.siba-intro-sms-label').text(text || labels.send || 'Introduction SMS');
+        $btn.attr('title', text || '').attr('data-original-title', text || '');
+    };
+
+    window.siba_leads_refresh_intro_sms_status = function () {
+        var $btn = $('#siba-leads-intro-sms-btn');
+        var id = $btn.attr('data-lead-id');
+        if (!$btn.length || !id) return;
+        var revision = Number($btn.data('intro-status-revision')) || 0;
+        $.ajax({type: 'get', url: admin_url + 'siba_leads/intro_sms_status/' + encodeURIComponent(id), dataType: 'json'})
+            .done(function (resp) { if (resp && resp.status && document.contains($btn[0]) && revision === (Number($btn.data('intro-status-revision')) || 0) && !$btn.hasClass('is-loading')) window.siba_leads_apply_intro_sms_status($btn, resp); });
+    };
+    $(document).on('shown.bs.modal', '#lead-modal', window.siba_leads_refresh_intro_sms_status);
+    $(window.siba_leads_refresh_intro_sms_status);
+
     window.siba_leads_send_intro_sms = function (leadId, btnEl) {
         leadId = parseInt(leadId, 10) || 0;
         if (!leadId) {
@@ -530,6 +554,7 @@
         var labels = window.sibaLeadsIntroSmsLabels || {};
         var mode = window.sibaLeadsIntroSmsMode || 'manual';
         var $btn = btnEl ? $(btnEl) : $('#siba-leads-intro-sms-btn');
+        if (['pending', 'processing', 'unknown'].indexOf($btn.attr('data-intro-status')) !== -1) return;
 
         if ($btn.length && ($btn.data('intro-sent') == 1 || $btn.attr('data-intro-sent') === '1')) {
             if (typeof alert_float === 'function') {
@@ -554,6 +579,7 @@
         }
 
         $btn.addClass('is-loading disabled');
+        $btn.data('intro-status-revision', (Number($btn.data('intro-status-revision')) || 0) + 1);
         var $label = $btn.find('.siba-intro-sms-label');
         if ($label.length) {
             $label.data('prev-text', $label.text());
@@ -565,19 +591,12 @@
             url: admin_url + 'siba_leads/send_intro_sms/' + leadId,
             dataType: 'json'
         }).done(function (resp) {
+            $btn.data('intro-status-revision', (Number($btn.data('intro-status-revision')) || 0) + 1);
             resp = resp || {};
+            if (resp.status || resp.already_sent) window.siba_leads_apply_intro_sms_status($btn, resp);
             if (resp.success || resp.already_sent) {
-                if ($btn.length) {
-                    $btn.removeClass('btn-default').addClass('btn-success disabled');
-                    $btn.attr('data-intro-sent', '1').data('intro-sent', 1);
-                    if ($label.length) {
-                        $label.text(labels.sent || 'Introduction SMS sent');
-                    }
-                    $btn.attr('data-original-title', labels.sent || 'Introduction SMS sent')
-                        .attr('title', labels.sent || 'Introduction SMS sent');
-                }
                 if (typeof alert_float === 'function') {
-                    alert_float('success', resp.message || labels.success || 'Sent');
+                    alert_float(resp.already_sent ? 'success' : 'info', resp.message || labels.queued || 'Queued');
                 }
                 return;
             }
@@ -585,11 +604,12 @@
             if (typeof alert_float === 'function') {
                 alert_float('danger', resp.message || labels.failed || 'Failed');
             }
-            if ($label.length && $label.data('prev-text')) {
+            if (!resp.status && $label.length && $label.data('prev-text')) {
                 $label.text($label.data('prev-text'));
             }
-            $btn.removeClass('disabled');
+            if (!resp.status) $btn.removeClass('disabled');
         }).fail(function (xhr) {
+            $btn.data('intro-status-revision', (Number($btn.data('intro-status-revision')) || 0) + 1);
             var msg = labels.failed || 'Failed';
             if (xhr && xhr.status === 403) {
                 msg = labels.denied || msg;
@@ -601,6 +621,7 @@
                 $label.text($label.data('prev-text'));
             }
             $btn.removeClass('disabled');
+            window.siba_leads_refresh_intro_sms_status();
         }).always(function () {
             $btn.removeClass('is-loading');
         });

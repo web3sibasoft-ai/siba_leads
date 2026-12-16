@@ -1,6 +1,7 @@
 <?php
 
 defined('BASEPATH') or exit('No direct script access allowed');
+require_once __DIR__.'/siba_leads_intro_sms_queue_helper.php';
 
 if (!defined('SIBA_LEADS_SMS_PATTERN_AGENT_INTRO')) {
     define('SIBA_LEADS_SMS_PATTERN_AGENT_INTRO', 'siba_leads_agent_intro');
@@ -26,17 +27,7 @@ function siba_leads_intro_sms_is_automated(): bool
  */
 function siba_leads_intro_sms_is_sent($lead): bool
 {
-    if ($lead === null) {
-        return false;
-    }
-
-    if (is_object($lead)) {
-        $sentAt = $lead->siba_intro_sms_sent_at ?? null;
-    } else {
-        $sentAt = $lead['siba_intro_sms_sent_at'] ?? null;
-    }
-
-    return $sentAt !== null && $sentAt !== '' && $sentAt !== '0000-00-00 00:00:00';
+    return $lead !== null && siba_leads_intro_sms_tracking($lead)['status'] === 'sent';
 }
 
 /**
@@ -129,48 +120,6 @@ function siba_leads_intro_sms_lead_phone($lead): string
 }
 
 /**
- * Atomically claim the lead so intro SMS is sent only once.
- *
- * @return bool true when this caller owns the send
- */
-function siba_leads_intro_sms_claim(int $leadId, int $staffId, string $trigger, ?int $callId = null): bool
-{
-    if ($leadId < 1) {
-        return false;
-    }
-
-    $CI = &get_instance();
-    if (function_exists('siba_leads_ensure_lead_columns')) {
-        siba_leads_ensure_lead_columns();
-    }
-
-    $table = db_prefix() . 'leads';
-    if (!$CI->db->field_exists('siba_intro_sms_sent_at', $table)) {
-        return false;
-    }
-
-    $now = date('Y-m-d H:i:s');
-    $CI->db->where('id', $leadId);
-    $CI->db->group_start();
-    $CI->db->where('siba_intro_sms_sent_at IS NULL', null, false);
-    $CI->db->or_where('siba_intro_sms_sent_at', '0000-00-00 00:00:00');
-    $CI->db->or_where('siba_intro_sms_sent_at', '');
-    $CI->db->group_end();
-
-    $update = [
-        'siba_intro_sms_sent_at'  => $now,
-        'siba_intro_sms_sent_by'  => $staffId > 0 ? $staffId : null,
-        'siba_intro_sms_trigger'  => $trigger === 'auto' ? 'auto' : 'manual',
-        'siba_intro_sms_call_id'  => $callId !== null && $callId > 0 ? $callId : null,
-        'siba_intro_sms_pending_call_id' => null,
-    ];
-
-    $CI->db->update($table, $update);
-
-    return $CI->db->affected_rows() > 0;
-}
-
-/**
  * Send the sale-agent introduction SMS for a lead.
  *
  * @param array{
@@ -178,7 +127,6 @@ function siba_leads_intro_sms_claim(int $leadId, int $staffId, string $trigger, 
  *   extension?:string,
  *   trigger?:string,
  *   call_id?:int,
- *   force?:bool
  * } $opts
  * @return array{success:bool,message:string,already_sent?:bool,sent_at?:string}
  */
@@ -186,7 +134,6 @@ function siba_leads_intro_sms_send(int $leadId, array $opts = []): array
 {
     $trigger = (($opts['trigger'] ?? 'manual') === 'auto') ? 'auto' : 'manual';
     $callId = isset($opts['call_id']) ? (int) $opts['call_id'] : null;
-    $force = !empty($opts['force']);
 
     if (!function_exists('siba_sms_send_pattern')) {
         return ['success' => false, 'message' => _l('siba_leads_intro_sms_core_missing')];
@@ -201,13 +148,8 @@ function siba_leads_intro_sms_send(int $leadId, array $opts = []): array
         return ['success' => false, 'message' => _l('siba_leads_intro_sms_invalid_lead')];
     }
 
-    if (!$force && siba_leads_intro_sms_is_sent($lead)) {
-        return [
-            'success'      => false,
-            'already_sent' => true,
-            'sent_at'      => (string) ($lead->siba_intro_sms_sent_at ?? ''),
-            'message'      => _l('siba_leads_intro_sms_already_sent'),
-        ];
+    if (siba_leads_intro_sms_is_sent($lead)) {
+        return siba_leads_intro_sms_queue_result($lead);
     }
 
     $staffId = isset($opts['staff_id']) ? (int) $opts['staff_id'] : 0;
@@ -230,61 +172,25 @@ function siba_leads_intro_sms_send(int $leadId, array $opts = []): array
         return ['success' => false, 'message' => _l('siba_leads_intro_sms_no_lead_phone')];
     }
 
-    if (!$force && !siba_leads_intro_sms_claim($leadId, (int) $agent['id'], $trigger, $callId)) {
-        $fresh = siba_leads_intro_sms_get_lead($leadId);
-
-        return [
-            'success'      => false,
-            'already_sent' => true,
-            'sent_at'      => $fresh ? (string) ($fresh->siba_intro_sms_sent_at ?? '') : '',
-            'message'      => _l('siba_leads_intro_sms_already_sent'),
-        ];
+    $CI = &get_instance();
+    $CI->load->library('siba_sms/siba_sms_manager');
+    $CI->load->model('siba_sms/siba_sms_model');
+    try {
+        $queueId=siba_leads_intro_sms_enqueue($leadId,$agent,$phone,$trigger,$callId);
+        $item=$queueId?$CI->siba_sms_model->get_queue($queueId):null;
+        if($item && $item->status==='failed' && $trigger==='manual') {
+            $CI->siba_sms_manager->retry_queue_item($queueId);
+        }elseif($item && $item->status==='pending' && (get_option('siba_sms_queue_enabled')==='0'||get_option('siba_sms_queue_try_immediate')!=='0')){
+            $CI->siba_sms_manager->process_queue_item($queueId);
+        }
+        return siba_leads_intro_sms_queue_result(siba_leads_intro_sms_get_lead($leadId));
+    } catch (Throwable $e) {
+        // Never create another row after a dispatch error: the linked queue is authoritative.
+        log_message('error','Introduction SMS operation failed: '.get_class($e));
+        $fresh=siba_leads_intro_sms_get_lead($leadId);
+        if(!empty($fresh->siba_intro_sms_queue_id))return siba_leads_intro_sms_queue_result($fresh);
+        return ['success'=>false,'message'=>_l('siba_leads_intro_sms_send_failed')];
     }
-
-    if ($force) {
-        $CI = &get_instance();
-        $CI->db->where('id', $leadId)->update(db_prefix() . 'leads', [
-            'siba_intro_sms_sent_at' => date('Y-m-d H:i:s'),
-            'siba_intro_sms_sent_by' => (int) $agent['id'],
-            'siba_intro_sms_trigger' => $trigger === 'auto' ? 'auto' : 'manual',
-            'siba_intro_sms_call_id' => $callId !== null && $callId > 0 ? $callId : null,
-            'siba_intro_sms_pending_call_id' => null,
-        ]);
-    }
-
-    $ok = (bool) siba_sms_send_pattern(SIBA_LEADS_SMS_PATTERN_AGENT_INTRO, $phone, [
-        'agent_name'      => $agent['agent_name'],
-        'agent_phone'     => $agent['agent_phone'],
-        'agent_extension' => $agent['agent_extension'],
-    ]);
-
-    if (!$ok) {
-        // Roll back the claim so a later retry (manual or cron) can send again.
-        $CI = &get_instance();
-        $CI->db->where('id', $leadId)->update(db_prefix() . 'leads', [
-            'siba_intro_sms_sent_at'         => null,
-            'siba_intro_sms_sent_by'         => null,
-            'siba_intro_sms_trigger'         => null,
-            'siba_intro_sms_call_id'         => null,
-            'siba_intro_sms_pending_call_id' => ($trigger === 'auto' && $callId) ? $callId : null,
-        ]);
-
-        $err = function_exists('siba_sms_last_error') ? trim((string) siba_sms_last_error()) : '';
-        log_activity('Siba Leads intro SMS failed for lead #' . $leadId . ($err !== '' ? (': ' . $err) : ''));
-
-        return [
-            'success' => false,
-            'message' => $err !== '' ? $err : _l('siba_leads_intro_sms_send_failed'),
-        ];
-    }
-
-    log_activity('Siba Leads intro SMS sent for lead #' . $leadId . ' (' . $trigger . ')');
-
-    return [
-        'success' => true,
-        'message' => _l('siba_leads_intro_sms_sent_success'),
-        'sent_at' => date('Y-m-d H:i:s'),
-    ];
 }
 
 /**
@@ -321,8 +227,7 @@ function siba_leads_process_pending_intro_sms(int $limit = 20): int
         ->where('siba_intro_sms_pending_call_id >', 0)
         ->group_start()
         ->where('siba_intro_sms_sent_at IS NULL', null, false)
-        ->or_where('siba_intro_sms_sent_at', '0000-00-00 00:00:00')
-        ->or_where('siba_intro_sms_sent_at', '')
+        ->or_where("CAST(siba_intro_sms_sent_at AS CHAR) IN ('','0000-00-00 00:00:00')",null,false)
         ->group_end()
         ->order_by('id', 'ASC')
         ->limit(max(1, $limit))

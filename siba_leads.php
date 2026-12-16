@@ -72,6 +72,7 @@ hooks()->add_action('siba_sms_register_patterns', 'siba_leads_register_sms_patte
 hooks()->add_action('admin_init', 'siba_leads_ensure_intro_sms_option', 5);
 hooks()->add_action('admin_init', 'siba_leads_flush_pending_intro_sms', 90);
 hooks()->add_action('after_cron_run', 'siba_leads_cron_auto_intro_sms');
+hooks()->add_action('siba_sms_queue_status_changed','siba_leads_intro_sms_queue_changed',10,2);
 
 register_cron_task('siba_leads_cron_auto_intro_sms');
 
@@ -813,6 +814,10 @@ function siba_leads_load_admin_js()
         'send'      => _l('siba_leads_intro_sms_send'),
         'manualOnly'=> _l('siba_leads_intro_sms_manual_only'),
         'denied'    => _l('siba_leads_intro_sms_denied'),
+        'queued'    => _l('siba_leads_intro_sms_queued'),
+        'processing' => _l('siba_leads_intro_sms_processing'),
+        'failedState' => _l('siba_leads_intro_sms_failed_state'),
+        'unknown'   => _l('siba_leads_intro_sms_unknown'),
     ], JSON_UNESCAPED_UNICODE) . ';</script>';
     echo '<script>window.sibaLeadsIntroSmsMode = ' . json_encode(
         function_exists('siba_leads_intro_sms_mode') ? siba_leads_intro_sms_mode() : 'manual',

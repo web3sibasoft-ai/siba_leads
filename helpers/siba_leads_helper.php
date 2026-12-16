@@ -536,6 +536,7 @@ function siba_leads_lead_extra_columns(): array
         'siba_intro_sms_trigger'    => "varchar(20) NULL DEFAULT NULL",
         'siba_intro_sms_call_id'    => 'INT(11) NULL DEFAULT NULL',
         'siba_intro_sms_pending_call_id' => 'INT(11) NULL DEFAULT NULL',
+        'siba_intro_sms_queue_id' => 'INT(11) NULL DEFAULT NULL',
     ];
 }
 
@@ -594,7 +595,7 @@ function siba_leads_ensure_lead_columns(): void
     }
 
     // Schema version: bump when additive lead columns are introduced (e.g. intro SMS).
-    $schemaVersion = 5;
+    $schemaVersion = 6;
     $currentVersion = (int) get_option('siba_leads_schema_version');
     if ($currentVersion >= $schemaVersion && get_option('siba_leads_columns_ready') === '1') {
         $done = true;
