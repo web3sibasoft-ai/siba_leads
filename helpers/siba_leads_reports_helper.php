@@ -510,19 +510,8 @@ function siba_leads_reports_apply_common_filters($CI, array $filters, string $da
         }
     }
 
-    if (!empty($filters['date_from_sql'])) {
-        $CI->db->where(
-            $dateExpr . ' >= ' . $CI->db->escape($filters['date_from_sql'] . ' 00:00:00'),
-            null,
-            false
-        );
-    }
-    if (!empty($filters['date_to_sql'])) {
-        $CI->db->where(
-            $dateExpr . ' < DATE_ADD(' . $CI->db->escape($filters['date_to_sql']) . ', INTERVAL 1 DAY)',
-            null,
-            false
-        );
+    foreach (siba_leads_reports_date_conditions($CI->db, $filters, $dateExpr) as $condition) {
+        $CI->db->where($condition, null, false);
     }
 
     $taggables = db_prefix() . 'taggables';
@@ -543,6 +532,19 @@ function siba_leads_reports_apply_common_filters($CI, array $filters, string $da
             );
         }
     }
+}
+
+function siba_leads_reports_date_conditions($db, array $filters, string $dateExpr): array
+{
+    $conditions = [];
+    if (!empty($filters['date_from_sql'])) {
+        $conditions[] = $dateExpr . ' >= ' . $db->escape($filters['date_from_sql'] . ' 00:00:00');
+    }
+    if (!empty($filters['date_to_sql'])) {
+        $conditions[] = $dateExpr . ' < DATE_ADD(' . $db->escape($filters['date_to_sql']) . ', INTERVAL 1 DAY)';
+    }
+
+    return $conditions;
 }
 
 /**
@@ -676,7 +678,25 @@ function siba_leads_reports_quarter_label(string $key): string
  */
 function siba_leads_reports_registered(array $filters, array $groupBy): array
 {
-    return siba_leads_reports_analysis($filters, $groupBy);
+    $result = siba_leads_reports_analysis($filters, $groupBy);
+
+    $CI = &get_instance();
+    $saleDate = siba_leads_reports_sale_date_sql();
+    $registrationDates = siba_leads_reports_date_conditions($CI->db, $filters, 'l.dateadded');
+    $outside = $registrationDates === [] ? '0'
+        : 'COUNT(CASE WHEN NOT (' . implode(' AND ', $registrationDates) . ') THEN 1 END)';
+
+    $CI->db->select('COUNT(*) AS won_in_period, ' . $outside . ' AS won_from_outside_period', false);
+    $CI->db->from(db_prefix() . 'leads l');
+    $CI->db->where('l.junk', 0);
+    $CI->db->where('TIMESTAMPDIFF(SECOND, l.dateadded, ' . $saleDate . ') >= 0', null, false);
+    siba_leads_reports_apply_common_filters($CI, $filters, $saleDate);
+    $counts = $CI->db->get()->row_array();
+
+    $result['summary']['won_in_period'] = (int) ($counts['won_in_period'] ?? 0);
+    $result['summary']['won_from_outside_period'] = (int) ($counts['won_from_outside_period'] ?? 0);
+
+    return $result;
 }
 
 /**

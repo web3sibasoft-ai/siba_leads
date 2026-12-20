@@ -269,6 +269,20 @@ $axisUrl = static function ($axisKey) use ($buildQuery, $baseUrl, $report) {
                             <?php } ?>
                         </div>
 
+                        <?php if ($report === 'incoming') { ?>
+                            <h4><?= e(_l('siba_leads_reports_wins_by_date')); ?></h4>
+                            <div class="siba-report-summary-strip">
+                                <div class="siba-sum-card">
+                                    <div class="lbl"><?= e(_l('siba_leads_reports_won_from_outside_period')); ?></div>
+                                    <div class="val"><?= (int) ($summary['won_from_outside_period'] ?? 0); ?></div>
+                                </div>
+                                <div class="siba-sum-card">
+                                    <div class="lbl"><?= e(_l('siba_leads_reports_won_in_period')); ?></div>
+                                    <div class="val"><?= (int) ($summary['won_in_period'] ?? 0); ?></div>
+                                </div>
+                            </div>
+                        <?php } ?>
+
                         <?php if (!empty($chart) && !empty($rows)) { ?>
                             <div id="siba-leads-report-chart" class="siba-report-chart-wrap siba-leads-report-chart"></div>
                             <?php if ($isSources || ($isFailures && $axis !== 'reason') || $report === 'aging' || $report === 'staff') { ?>
