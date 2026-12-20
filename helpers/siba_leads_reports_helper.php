@@ -693,8 +693,11 @@ function siba_leads_reports_registered(array $filters, array $groupBy): array
     siba_leads_reports_apply_common_filters($CI, $filters, $saleDate);
     $counts = $CI->db->get()->row_array();
 
-    $result['summary']['won_in_period'] = (int) ($counts['won_in_period'] ?? 0);
-    $result['summary']['won_from_outside_period'] = (int) ($counts['won_from_outside_period'] ?? 0);
+    $wonInPeriod = (int) ($counts['won_in_period'] ?? 0);
+    $wonFromOutside = (int) ($counts['won_from_outside_period'] ?? 0);
+    $result['summary']['won_from_inside_period'] = $wonInPeriod - $wonFromOutside;
+    $result['summary']['won_from_outside_period'] = $wonFromOutside;
+    $result['summary']['won_in_period'] = $wonInPeriod;
 
     return $result;
 }

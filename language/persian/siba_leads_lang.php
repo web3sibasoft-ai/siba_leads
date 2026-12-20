@@ -220,6 +220,7 @@ $lang['siba_leads_reports_registered'] = 'معاملات ورودی';
 $lang['siba_leads_reports_incoming'] = 'معاملات ورودی';
 $lang['siba_leads_reports_incoming_desc'] = 'سرنخ‌هایی که در بازه انتخابی ثبت شده‌اند (dateadded)، با وضعیت فعلی: جاری / موفق (siba_outcome=success یا date_converted) / ناموفق (lost یا siba_outcome=failed). محور: زمان یا مسئول (assigned).';
 $lang['siba_leads_reports_wins_by_date'] = 'لیدهای موفق بر اساس تاریخ موفقیت';
+$lang['siba_leads_reports_won_from_inside_period'] = 'ثبت و موفقیت هر دو در بازه';
 $lang['siba_leads_reports_won_from_outside_period'] = 'موفق در بازه، ثبت خارج از بازه';
 $lang['siba_leads_reports_won_in_period'] = 'کل موفق‌های بازه، با هر تاریخ ثبت';
 $lang['siba_leads_reports_analysis'] = 'تحلیل معاملات';
@@ -343,7 +344,7 @@ $lang['siba_leads_reports_filter_all'] = 'همه';
 
 /* Per-report help: software process + formula + example */
 $lang['siba_leads_reports_help_incoming'] = ''
-. '<p>بخش «لیدهای موفق بر اساس تاریخ موفقیت» هر لید را یک‌بار، بر اساس زمان ثبت نتیجه موفق یا در صورت نبود آن، زمان تبدیل به مشتری می‌شمارد. «ثبت خارج از بازه» زیرمجموعهٔ کل موفق‌های بازه است.</p>'
+. '<p>بخش «لیدهای موفق بر اساس تاریخ موفقیت» هر لید را یک‌بار، بر اساس زمان ثبت نتیجه موفق یا در صورت نبود آن، زمان تبدیل به مشتری می‌شمارد. کل موفق‌های بازه برابر مجموع دو گروه ثبت داخل و ثبت خارج از بازه است.</p>'
 . '<p><strong>۱) رفتار نرم‌افزار</strong><br>'
 . 'هر بار سرنخ با فرم دستی، CSV، API، وب‌سایت یا ایمیل <u>ساخته</u> شود، <code>dateadded</code> می‌خورد. مسئول با فیلد <code>assigned</code> مشخص می‌شود. اعلام موفقیت → <code>siba_outcome=success</code> (و/یا تبدیل مشتری پرفکس با <code>date_converted</code>). اعلام شکست از کارت/فرم → <code>siba_outcome=failed</code> و <code>lost=1</code>.</p>'
 . '<p><strong>۲) معیار گزارش</strong><br>'

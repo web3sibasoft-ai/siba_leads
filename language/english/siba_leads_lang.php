@@ -220,6 +220,7 @@ $lang['siba_leads_reports_registered'] = 'Incoming deals';
 $lang['siba_leads_reports_incoming'] = 'Incoming deals';
 $lang['siba_leads_reports_incoming_desc'] = 'Leads registered in the period (dateadded), split by current outcome: open / won (siba_outcome=success or date_converted) / lost (lost or siba_outcome=failed). Axis: time or assigned.';
 $lang['siba_leads_reports_wins_by_date'] = 'Won leads by win date';
+$lang['siba_leads_reports_won_from_inside_period'] = 'Registered and won in period';
 $lang['siba_leads_reports_won_from_outside_period'] = 'Won in period, registered outside it';
 $lang['siba_leads_reports_won_in_period'] = 'All wins in period, any registration date';
 $lang['siba_leads_reports_analysis'] = 'Deal analysis';
@@ -343,7 +344,7 @@ $lang['siba_leads_reports_filter_all'] = 'All';
 
 /* Per-report help: software process + formula + example */
 $lang['siba_leads_reports_help_incoming'] = ''
-. '<p>The win-date summary counts each lead once using its recorded win date, with customer conversion as the fallback. Wins registered outside the period are included in all wins in the period.</p>'
+. '<p>The win-date summary counts each lead once using its recorded win date, with customer conversion as the fallback. Total wins in the period equal wins registered inside the period plus wins registered outside it.</p>'
 . '<p><strong>1) Software behavior</strong><br>'
 . 'Creating a lead (manual, CSV, API, website, email) sets <code>dateadded</code>. Owner is <code>assigned</code>. Mark success → <code>siba_outcome=success</code> (and/or Perfex convert with <code>date_converted</code>). Mark failed → <code>siba_outcome=failed</code> and <code>lost=1</code>.</p>'
 . '<p><strong>2) Report rule</strong><br>'

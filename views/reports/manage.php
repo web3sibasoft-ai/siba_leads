@@ -273,6 +273,10 @@ $axisUrl = static function ($axisKey) use ($buildQuery, $baseUrl, $report) {
                             <h4><?= e(_l('siba_leads_reports_wins_by_date')); ?></h4>
                             <div class="siba-report-summary-strip">
                                 <div class="siba-sum-card">
+                                    <div class="lbl"><?= e(_l('siba_leads_reports_won_from_inside_period')); ?></div>
+                                    <div class="val"><?= (int) ($summary['won_from_inside_period'] ?? 0); ?></div>
+                                </div>
+                                <div class="siba-sum-card">
                                     <div class="lbl"><?= e(_l('siba_leads_reports_won_from_outside_period')); ?></div>
                                     <div class="val"><?= (int) ($summary['won_from_outside_period'] ?? 0); ?></div>
                                 </div>
