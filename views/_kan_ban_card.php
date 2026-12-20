@@ -393,14 +393,33 @@ $reminderDueAttr = $hasDueReminder ? e($reminderDueStatus) : '';
                 </a>
             <?php } ?>
             <?php if (staff_can('creat_order', 'siba_license')) {
-                $activeOrderId = (int) ($lead['active_order_id'] ?? 0);
-                if ($activeOrderId > 0) {
-                    $pendingFinReq = (int) ($lead['has_pending_fin_req'] ?? 0) === 1;
-                    $invoiceId = (int) ($lead['lead_invoice_id'] ?? 0);
-                    $invoiceStatus = (int) ($lead['lead_invoice_status'] ?? 0);
+                $orderCustomerId = (int) ($lead['client_userid'] ?? 0);
+                if ($orderCustomerId < 1) {
+                    $orderCustomerId = (int) ($lead['related_client_userid'] ?? 0);
+                }
+                $leadOrderUrl = $orderCustomerId > 0
+                    ? admin_url('siba_license/show_add_orders/' . $orderCustomerId)
+                    : admin_url('siba_license/show_add_orders/' . (int) $lead['id'] . '/lead');
+                $activeOrders = $lead['active_orders'] ?? [];
+                $financeReady = null;
+                $financeMissingMsg = '';
+                ?>
+                <a href="<?= e($leadOrderUrl); ?>"
+                    class="siba-lead-card__order-btn"
+                    onclick="event.stopPropagation();"
+                    onmousedown="event.stopPropagation();"
+                    title="<?= e(_l('siba_leads_card_add_order')); ?>">
+                    <i class="fa fa-cart-plus"></i>
+                    <span><?= _l('siba_leads_card_add_order'); ?></span>
+                </a>
+                <?php foreach ($activeOrders as $order) {
+                    $activeOrderId = (int) $order['order_id'];
+                    $pendingFinReq = (int) $order['has_pending_fin_req'] === 1;
+                    $invoiceId = (int) $order['order_invoice_id'];
+                    $invoiceStatus = (int) $order['invoice_status'];
                     $invoicePaid = $invoiceId > 0 && $invoiceStatus === 2;
                     $invoiceExpired = $invoiceId > 0 && $invoiceStatus === 5;
-                    $orderExpired = (int) ($lead['lead_order_expired'] ?? 0) === 1 || $invoiceExpired;
+                    $orderExpired = (int) $order['order_factor_expired'] === 1 || $invoiceExpired;
                     $needsPayment = $invoiceId > 0 && !$invoicePaid && !$invoiceExpired;
 
                     if ($orderExpired) {
@@ -408,6 +427,7 @@ $reminderDueAttr = $hasDueReminder ? e($reminderDueStatus) : '';
                         <span class="siba-lead-card__order-btn siba-lead-card__order-btn--expired">
                             <i class="fa fa-ban"></i>
                             <span><?= _l('siba_leads_card_invoice_expired'); ?></span>
+                            <bdi>#<?= $activeOrderId; ?></bdi>
                         </span>
                     <?php } elseif ($needsPayment) {
                         $invoiceUrl = admin_url('invoices/list_invoices/' . $invoiceId);
@@ -419,6 +439,7 @@ $reminderDueAttr = $hasDueReminder ? e($reminderDueStatus) : '';
                             title="<?= e(_l('siba_leads_card_awaiting_payment')); ?>">
                             <i class="fa fa-clock"></i>
                             <span><?= _l('siba_leads_card_awaiting_payment'); ?></span>
+                            <bdi>#<?= $activeOrderId; ?></bdi>
                         </a>
                         <?php } else {
                         $finLabel = $pendingFinReq
@@ -429,13 +450,9 @@ $reminderDueAttr = $hasDueReminder ? e($reminderDueStatus) : '';
                             ? ' siba-lead-card__order-btn--requested'
                             : ' siba-lead-card__order-btn--finance';
 
-                        $financeReady = true;
-                        $financeMissingMsg = '';
-                        if (!$lead_is_client) {
-                            if (function_exists('siba_leads_ensure_loaded')) {
-                                siba_leads_ensure_loaded();
-                            }
-                            if (function_exists('siba_leads_lead_order_readiness')) {
+                        if (!$pendingFinReq && $financeReady === null) {
+                            $financeReady = true;
+                            if (!$lead_is_client && function_exists('siba_leads_lead_order_readiness')) {
                                 $readiness = siba_leads_lead_order_readiness($lead);
                                 $financeReady = !empty($readiness['ok']);
                                 if (!$financeReady) {
@@ -458,6 +475,7 @@ $reminderDueAttr = $hasDueReminder ? e($reminderDueStatus) : '';
                                 title="<?= e($financeMissingMsg !== '' ? $financeMissingMsg : _l('siba_leads_finance_incomplete_short')); ?>">
                                 <i class="fa fa-user-edit"></i>
                                 <span><?= _l('siba_leads_card_complete_lead'); ?></span>
+                                <bdi>#<?= $activeOrderId; ?></bdi>
                             </a>
                         <?php } else { ?>
                             <a href="#"
@@ -467,44 +485,25 @@ $reminderDueAttr = $hasDueReminder ? e($reminderDueStatus) : '';
                                 title="<?= e($finLabel); ?>">
                                 <i class="fa <?= $finIcon; ?>"></i>
                                 <span><?= $finLabel; ?></span>
+                                <bdi>#<?= $activeOrderId; ?></bdi>
                             </a>
                         <?php }
                     }
-                } else {
-                    $existingOrderId = (int) ($lead['existing_order_id'] ?? 0);
-                    $hideNewOrder = $lead_is_client && $existingOrderId > 0;
-                    if ($hideNewOrder) {
-                        $hasOrderUrl = !empty($lead['client_userid'])
-                            ? admin_url('clients/client/' . (int) $lead['client_userid'] . '?group=siba_license_reports')
-                            : admin_url('siba_license/manage_orders');
-                        ?>
-                        <a href="<?= e($hasOrderUrl); ?>"
-                            class="siba-lead-card__order-btn siba-lead-card__order-btn--has-order"
-                            onclick="event.stopPropagation();"
-                            onmousedown="event.stopPropagation();"
-                            title="<?= e(_l('siba_leads_card_has_order')); ?>">
-                            <i class="fa fa-check"></i>
-                            <span><?= _l('siba_leads_card_has_order'); ?></span>
-                        </a>
-                    <?php } else {
-                        $orderCustomerId = (int) ($lead['client_userid'] ?? 0);
-                        if ($orderCustomerId < 1) {
-                            $orderCustomerId = (int) ($lead['related_client_userid'] ?? 0);
-                        }
-                        $lead_order_url = $orderCustomerId > 0
-                            ? admin_url('siba_license/show_add_orders/' . $orderCustomerId)
-                            : admin_url('siba_license/show_add_orders/' . (int) $lead['id'] . '/lead');
-                    ?>
-                        <a href="<?= e($lead_order_url); ?>"
-                            class="siba-lead-card__order-btn"
-                            onclick="event.stopPropagation();"
-                            onmousedown="event.stopPropagation();"
-                            title="<?= e(_l('siba_leads_card_add_order')); ?>">
-                            <i class="fa fa-cart-plus"></i>
-                            <span><?= _l('siba_leads_card_add_order'); ?></span>
-                        </a>
-            <?php }
                 }
+                if ($activeOrders === [] && $lead_is_client && !empty($lead['existing_order_id'])) {
+                    $hasOrderUrl = !empty($lead['client_userid'])
+                        ? admin_url('clients/client/' . (int) $lead['client_userid'] . '?group=siba_license_reports')
+                        : admin_url('siba_license/manage_orders');
+                    ?>
+                    <a href="<?= e($hasOrderUrl); ?>"
+                        class="siba-lead-card__order-btn siba-lead-card__order-btn--has-order"
+                        onclick="event.stopPropagation();"
+                        onmousedown="event.stopPropagation();"
+                        title="<?= e(_l('siba_leads_card_has_order')); ?>">
+                        <i class="fa fa-check"></i>
+                        <span><?= _l('siba_leads_card_has_order'); ?></span>
+                    </a>
+                <?php }
             } ?>
         </div>
 

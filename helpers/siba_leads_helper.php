@@ -1216,6 +1216,8 @@ function siba_leads_kanban_batch_enrich_leads(array $leads): array
     // Orders (active + any) + invoice + pending fin
     $activeByLead   = [];
     $anyOrderByLead = [];
+    $invoiceIds     = [];
+    $activeOrderIds = [];
     $ordersTable    = $prefix . 'siba_orders';
     if ($tableOk($ordersTable)) {
         $hasPaid     = $fieldOk('order_paid', $ordersTable);
@@ -1264,29 +1266,25 @@ function siba_leads_kanban_batch_enrich_leads(array $leads): array
                 if (!isset($anyOrderByLead[$lid])) {
                     $anyOrderByLead[$lid] = $orderId;
                 }
-                if ((int) ($row['order_financial_approval'] ?? 0) === 0
-                    && $leadIdOrd === $lid
-                    && !isset($activeByLead[$lid])) {
-                    $activeByLead[$lid] = [
+                if ((int) ($row['order_financial_approval'] ?? 0) === 0 && $leadIdOrd === $lid) {
+                    $invoiceId = (int) ($row['order_invoice_id'] ?? 0);
+                    $activeByLead[$lid][] = [
                         'order_id'            => $orderId,
-                        'order_invoice_id'    => (int) ($row['order_invoice_id'] ?? 0),
+                        'order_invoice_id'    => $invoiceId,
                         'order_paid'          => $hasPaid ? (int) ($row['order_paid'] ?? 0) : 0,
                         'order_factor_expired' => $hasExpired ? (int) ($row['order_factor_expired'] ?? 0) : 0,
                         'order_pending_invoice' => $hasPendingI ? (int) ($row['order_pending_invoice'] ?? 0) : 0,
                     ];
+                    $activeOrderIds[] = $orderId;
+                    if ($invoiceId > 0) {
+                        $invoiceIds[] = $invoiceId;
+                    }
                 }
             }
         }
     }
 
     $invoiceById = [];
-    $invoiceIds  = [];
-    foreach ($activeByLead as $info) {
-        $iid = (int) ($info['order_invoice_id'] ?? 0);
-        if ($iid > 0) {
-            $invoiceIds[] = $iid;
-        }
-    }
     $invoiceIds = array_values(array_unique($invoiceIds));
     if ($invoiceIds !== [] && $tableOk($prefix . 'invoices')) {
         $rows = $CI->db->query(
@@ -1301,14 +1299,6 @@ function siba_leads_kanban_batch_enrich_leads(array $leads): array
     }
 
     $pendingFinByOrder = [];
-    $activeOrderIds = [];
-    foreach ($activeByLead as $info) {
-        $oid = (int) ($info['order_id'] ?? 0);
-        if ($oid > 0) {
-            $activeOrderIds[] = $oid;
-        }
-    }
-    $activeOrderIds = array_values(array_unique($activeOrderIds));
     $finTable = $prefix . 'siba_fin_approve_req';
     if ($activeOrderIds !== [] && $tableOk($finTable)) {
         $rows = $CI->db->query(
@@ -1380,15 +1370,23 @@ function siba_leads_kanban_batch_enrich_leads(array $leads): array
             $leads[$idx]['card_urgency'] = '';
         }
 
-        $active = $activeByLead[$id] ?? null;
+        $leads[$idx]['active_orders'] = [];
+        foreach ($activeByLead[$id] ?? [] as $order) {
+            $invoice = $invoiceById[$order['order_invoice_id']] ?? ['status' => 0, 'hash' => ''];
+            $leads[$idx]['active_orders'][] = $order + [
+                'invoice_status'      => $invoice['status'],
+                'invoice_hash'        => $invoice['hash'],
+                'has_pending_fin_req' => $pendingFinByOrder[$order['order_id']] ?? 0,
+            ];
+        }
+
+        $active = $leads[$idx]['active_orders'][0] ?? null;
         if ($active) {
-            $invoiceId = (int) ($active['order_invoice_id'] ?? 0);
-            $inv       = $invoiceById[$invoiceId] ?? ['status' => 0, 'hash' => ''];
             $leads[$idx]['active_order_id']            = (int) $active['order_id'];
-            $leads[$idx]['has_pending_fin_req']        = !empty($pendingFinByOrder[(int) $active['order_id']]) ? 1 : 0;
-            $leads[$idx]['lead_invoice_id']            = $invoiceId;
-            $leads[$idx]['lead_invoice_status']        = (int) $inv['status'];
-            $leads[$idx]['lead_invoice_hash']          = (string) $inv['hash'];
+            $leads[$idx]['has_pending_fin_req']        = $active['has_pending_fin_req'];
+            $leads[$idx]['lead_invoice_id']            = $active['order_invoice_id'];
+            $leads[$idx]['lead_invoice_status']        = $active['invoice_status'];
+            $leads[$idx]['lead_invoice_hash']          = $active['invoice_hash'];
             $leads[$idx]['lead_order_paid']            = (int) ($active['order_paid'] ?? 0);
             $leads[$idx]['lead_order_expired']         = (int) ($active['order_factor_expired'] ?? 0);
             $leads[$idx]['lead_order_pending_invoice'] = (int) ($active['order_pending_invoice'] ?? 0);
