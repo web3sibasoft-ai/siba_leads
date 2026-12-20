@@ -95,7 +95,7 @@ function siba_leads_reports_normalize_id_list($raw): array
  *   group_by:string[]
  * }
  */
-function siba_leads_reports_parse_filters($input = null): array
+function siba_leads_reports_parse_filters($input = null, ?array $allowedTabs = null): array
 {
     $CI = &get_instance();
     if ($input === null) {
@@ -115,8 +115,9 @@ function siba_leads_reports_parse_filters($input = null): array
     if ($report === 'registered' || $report === 'analysis') {
         $report = 'incoming';
     }
-    if (!in_array($report, siba_leads_reports_tabs(), true)) {
-        $report = 'incoming';
+    $allowedTabs = $allowedTabs ?? siba_leads_reports_tabs();
+    if (!in_array($report, $allowedTabs, true)) {
+        $report = $allowedTabs[0] ?? 'incoming';
     }
 
     $dateBucket = strtolower(trim((string) $get('date_bucket', 'day')));
@@ -126,8 +127,6 @@ function siba_leads_reports_parse_filters($input = null): array
 
     $dateFromView = trim((string) $get('date_from', ''));
     $dateToView   = trim((string) $get('date_to', ''));
-    $dateFromSql  = '';
-    $dateToSql    = '';
 
     if (!function_exists('to_sql_date_custom') || !function_exists('to_view_date_custom')) {
         if (function_exists('siba_leads_ensure_jalali_helpers')) {
@@ -143,39 +142,14 @@ function siba_leads_reports_parse_filters($input = null): array
         $dateToView   = siba_license_to_latin_digits($dateToView);
     }
 
-    if ($dateFromView !== '') {
-        $from = function_exists('to_sql_date_custom')
-            ? to_sql_date_custom($dateFromView)
-            : to_sql_date($dateFromView);
-        if (is_string($from) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $from)) {
-            $dateFromSql = $from;
-            if (function_exists('to_view_date_custom')) {
-                $view = to_view_date_custom($from);
-                if ($view) {
-                    $dateFromView = $view;
-                }
-            }
-        } else {
-            // Unparseable → clear so MySQL never sees Jalali/Persian strings.
-            $dateFromView = '';
-        }
-    }
-
-    if ($dateToView !== '') {
-        $to = function_exists('to_sql_date_custom')
-            ? to_sql_date_custom($dateToView)
-            : to_sql_date($dateToView);
-        if (is_string($to) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $to)) {
-            $dateToSql = $to;
-            if (function_exists('to_view_date_custom')) {
-                $view = to_view_date_custom($to);
-                if ($view) {
-                    $dateToView = $view;
-                }
-            }
-        } else {
-            $dateToView = '';
-        }
+    $dateFromSql = siba_leads_reports_parse_date($dateFromView);
+    $dateToSql = siba_leads_reports_parse_date($dateToView);
+    $dateError = ($dateFromView !== '' && $dateFromSql === '')
+        || ($dateToView !== '' && $dateToSql === '')
+        || ($dateFromSql !== '' && $dateToSql !== '' && $dateFromSql > $dateToSql);
+    if (function_exists('to_view_date_custom')) {
+        $dateFromView = $dateFromSql !== '' ? to_view_date_custom($dateFromSql) : $dateFromView;
+        $dateToView = $dateToSql !== '' ? to_view_date_custom($dateToSql) : $dateToView;
     }
 
     $groupByRaw = is_array($input) ? ($input['group_by'] ?? []) : $input->get('group_by');
@@ -297,9 +271,29 @@ function siba_leads_reports_parse_filters($input = null): array
         'date_to'        => $dateToView,
         'date_from_sql'  => $dateFromSql,
         'date_to_sql'    => $dateToSql,
+        'date_error'     => $dateError,
         'date_bucket'    => $dateBucket,
         'group_by'       => $groupBy,
     ];
+}
+
+function siba_leads_reports_parse_date(string $value): string
+{
+    if ($value === '') {
+        return '';
+    }
+    $sql = function_exists('to_sql_date_custom') ? to_sql_date_custom($value) : to_sql_date($value);
+    if (!is_string($sql) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $sql, $date)
+        || !checkdate((int) $date[2], (int) $date[3], (int) $date[1])) {
+        return '';
+    }
+    if (function_exists('to_view_date_custom')
+        && preg_match('/^(1[2-5]\d{2})[\/.-](\d{1,2})[\/.-](\d{1,2})$/D', $value, $jalali)
+        && to_view_date_custom($sql) !== sprintf('%04d/%02d/%02d', $jalali[1], $jalali[2], $jalali[3])) {
+        return '';
+    }
+
+    return $sql;
 }
 
 /**
@@ -344,7 +338,13 @@ function siba_leads_reports_is_failed_sql(string $leadsAlias = 'l'): string
 {
     $a = $leadsAlias;
 
-    return '(' . $a . '.lost = 1 OR COALESCE(' . $a . ".siba_outcome, '') = 'failed')";
+    return '(COALESCE(' . $a . '.lost, 0) = 1 OR COALESCE(' . $a . ".siba_outcome, '') = 'failed')";
+}
+
+function siba_leads_reports_is_open_sql(string $alias = 'l'): string
+{
+    return 'NOT ' . siba_leads_reports_is_sale_sql($alias)
+        . ' AND NOT ' . siba_leads_reports_is_failed_sql($alias);
 }
 
 /**
@@ -364,7 +364,7 @@ function siba_leads_reports_failure_date_sql(string $leadsAlias = 'l'): string
 /**
  * @param string[] $groupBy
  * @param array{status_column?:string} $options
- * @return array{select:string[], group:string[], labels:string[]}
+ * @return array{select:string[], group:string[]}
  */
 function siba_leads_reports_dimension_sql(
     array $groupBy,
@@ -375,7 +375,6 @@ function siba_leads_reports_dimension_sql(
 ): array
 {
     $select = [];
-    $group  = [];
     $labels = [];
 
     if (in_array('date', $groupBy, true)) {
@@ -391,19 +390,16 @@ function siba_leads_reports_dimension_sql(
             $bucket = 'DATE(' . $dateExpr . ')';
         }
         $select[] = $bucket . ' AS dim_date';
-        $group[]  = $bucket;
         $labels[] = 'dim_date';
     }
 
     if (in_array('assigned', $groupBy, true)) {
         $select[] = $leadsAlias . '.assigned AS dim_assigned';
-        $group[]  = $leadsAlias . '.assigned';
         $labels[] = 'dim_assigned';
     }
 
     if (in_array('source', $groupBy, true)) {
         $select[] = $leadsAlias . '.source AS dim_source';
-        $group[]  = $leadsAlias . '.source';
         $labels[] = 'dim_source';
     }
 
@@ -414,26 +410,23 @@ function siba_leads_reports_dimension_sql(
             $statusCol = $leadsAlias . '.' . preg_replace('/[^a-z0-9_]/i', '', (string) $options['status_column']);
         }
         $select[] = $statusCol . ' AS dim_status';
-        $group[]  = $statusCol;
         $labels[] = 'dim_status';
     }
 
     if (in_array('location', $groupBy, true)) {
         $select[] = $leadsAlias . '.province_id AS dim_location';
-        $group[]  = $leadsAlias . '.province_id';
         $labels[] = 'dim_location';
     }
 
     if (in_array('product', $groupBy, true)) {
         $select[] = $leadsAlias . '.job_group_id AS dim_product';
-        $group[]  = $leadsAlias . '.job_group_id';
         $labels[] = 'dim_product';
     }
 
     return [
         'select' => $select,
-        'group'  => $group,
-        'labels' => $labels,
+        // Group by aliases so the query builder does not reparse date expressions.
+        'group'  => $labels,
     ];
 }
 
@@ -526,7 +519,7 @@ function siba_leads_reports_apply_common_filters($CI, array $filters, string $da
     }
     if (!empty($filters['date_to_sql'])) {
         $CI->db->where(
-            $dateExpr . ' <= ' . $CI->db->escape($filters['date_to_sql'] . ' 23:59:59'),
+            $dateExpr . ' < DATE_ADD(' . $CI->db->escape($filters['date_to_sql']) . ', INTERVAL 1 DAY)',
             null,
             false
         );
@@ -628,11 +621,13 @@ function siba_leads_reports_enrich_row(array $row, array $groupBy, string $dateB
         } elseif (preg_match('/^\d{4}-Q[1-4]$/i', $raw) || $dateBucket === 'quarter') {
             $row['dim_date_label'] = siba_leads_reports_quarter_label($raw);
         } elseif ($dateBucket === 'week' && preg_match('/^\d{4}-\d{2}-\d{2}/', $raw)) {
-            $row['dim_date_label'] = siba_leads_reports_week_label(substr($raw, 0, 10));
+            $start = new DateTimeImmutable(substr($raw, 0, 10));
+            $row['dim_date_label'] = siba_leads_reports_date_range_label($start, $start->modify('+6 days'));
         } elseif (preg_match('/^\d{4}-\d{2}-\d{2}/', $raw)) {
             $row['dim_date_label'] = siba_leads_jalali_date(substr($raw, 0, 10)) ?: $raw;
-        } elseif (preg_match('/^\d{4}-\d{2}$/', $raw) || $dateBucket === 'month') {
-            $row['dim_date_label'] = siba_leads_jalali_month($raw) ?: $raw;
+        } elseif (preg_match('/^\d{4}-\d{2}$/', $raw)) {
+            $start = new DateTimeImmutable($raw . '-01');
+            $row['dim_date_label'] = siba_leads_reports_date_range_label($start, $start->modify('last day of this month'));
         } else {
             $row['dim_date_label'] = siba_leads_jalali_date($raw) ?: $raw;
         }
@@ -641,49 +636,12 @@ function siba_leads_reports_enrich_row(array $row, array $groupBy, string $dateB
     return $row;
 }
 
-/**
- * Label for week bucket key (Monday Y-m-d) → «هفته چهارم تیر ۱۴۰۵».
- */
-function siba_leads_reports_week_label(string $mondayYmd): string
+function siba_leads_reports_date_range_label(DateTimeImmutable $start, DateTimeImmutable $end): string
 {
-    $mondayYmd = substr(trim($mondayYmd), 0, 10);
-    $ts = strtotime($mondayYmd . ' 12:00:00');
-    if (!$ts) {
-        return $mondayYmd;
-    }
+    $from = $start->format('Y-m-d');
+    $to = $end->format('Y-m-d');
 
-    siba_leads_ensure_jalali_helpers();
-    if (function_exists('siba_license_ensure_jdf_helper')) {
-        siba_license_ensure_jdf_helper();
-    }
-    if (!function_exists('jdate')) {
-        $start = siba_leads_jalali_date($mondayYmd);
-        $endTs = strtotime($mondayYmd . ' +6 days');
-        $end   = $endTs ? siba_leads_jalali_date(date('Y-m-d', $endTs)) : '';
-        if ($start !== '' && $end !== '') {
-            return _l('siba_leads_reports_week_range', $start . ' – ' . $end);
-        }
-
-        return $start !== '' ? _l('siba_leads_reports_week_of', $start) : $mondayYmd;
-    }
-
-    // Mid-week keeps Jalali month stable across Gregorian week boundaries.
-    $mid = strtotime($mondayYmd . ' +3 days 12:00:00') ?: $ts;
-    $jy  = (string) jdate('Y', $mid, '', 'Asia/Tehran', 'en');
-    $jd  = (int) jdate('j', $mid, '', 'Asia/Tehran', 'en');
-    $monthName = (string) jdate('F', $mid, '', 'Asia/Tehran', 'fa');
-    $weekOfMonth = max(1, (int) ceil($jd / 7));
-    $ordinals = [
-        1 => _l('siba_leads_reports_week_ord_1'),
-        2 => _l('siba_leads_reports_week_ord_2'),
-        3 => _l('siba_leads_reports_week_ord_3'),
-        4 => _l('siba_leads_reports_week_ord_4'),
-        5 => _l('siba_leads_reports_week_ord_5'),
-        6 => _l('siba_leads_reports_week_ord_5'),
-    ];
-    $ord = $ordinals[$weekOfMonth] ?? (string) $weekOfMonth;
-
-    return sprintf(_l('siba_leads_reports_week_jalali'), $ord, $monthName, $jy);
+    return (siba_leads_jalali_date($from) ?: $from) . ' – ' . (siba_leads_jalali_date($to) ?: $to);
 }
 
 /**
@@ -754,10 +712,8 @@ function siba_leads_reports_failures(array $filters, array $groupBy): array
     $CI->db->select(implode(', ', $select), false);
     $CI->db->from($leadsT . ' l');
     $CI->db->join($reasonT . ' r', 'r.id = l.siba_failure_reason_id', 'left');
-    $CI->db->group_start();
-    $CI->db->where('l.lost', 1);
-    $CI->db->or_where('l.siba_outcome', 'failed');
-    $CI->db->group_end();
+    $CI->db->where('l.junk', 0);
+    $CI->db->where('NOT ' . siba_leads_reports_is_sale_sql() . ' AND ' . siba_leads_reports_is_failed_sql(), null, false);
     siba_leads_reports_apply_common_filters($CI, $filters, $dateExpr);
 
     $groupCols = $dims['group'];
@@ -1597,7 +1553,7 @@ function siba_leads_reports_chart_payload(string $report, array $rows, array $gr
         $pctData    = [];
         foreach ($rows as $row) {
             $categories[] = $labelFor($row);
-            $avgData[]    = (float) ($row['avg_days'] ?? 0);
+            $avgData[]    = $row['avg_days'];
             $pctData[]    = (float) ($row['contacted_rate'] ?? 0);
         }
 
@@ -1773,7 +1729,7 @@ function siba_leads_reports_analysis(array $filters, array $groupBy): array
     $select[] = 'SUM(CASE WHEN ' . $saleSql . ' THEN 1 ELSE 0 END) AS sale_count';
     $select[] = 'SUM(CASE WHEN NOT (' . $saleSql . ') AND ' . $failSql . ' THEN 1 ELSE 0 END) AS fail_count';
     $select[] = 'SUM(CASE WHEN ' . $saleSql . ' THEN COALESCE(l.lead_value, 0) ELSE 0 END) AS sale_value';
-    $select[] = 'SUM(CASE WHEN NOT (' . $saleSql . ') AND NOT (' . $failSql . ') THEN 1 ELSE 0 END) AS open_count';
+    $select[] = 'SUM(CASE WHEN ' . siba_leads_reports_is_open_sql() . ' THEN 1 ELSE 0 END) AS open_count';
 
     $CI->db->select(implode(', ', $select), false);
     $CI->db->from($leadsT . ' l');
@@ -1840,7 +1796,7 @@ function siba_leads_reports_analysis(array $filters, array $groupBy): array
 }
 
 /**
- * Leads currently in each pipeline stage (plus lost).
+ * Open leads in each current pipeline stage.
  *
  * @return array{rows:array, summary:array}
  */
@@ -1863,28 +1819,23 @@ function siba_leads_reports_pipeline(array $filters, array $groupBy): array
     );
 
     $select = $dims['select'];
-    $select[] = 'MAX(l.lost) AS dim_lost';
     $select[] = 'COUNT(*) AS lead_count';
     $select[] = 'SUM(COALESCE(l.lead_value, 0)) AS lead_value';
 
     $CI->db->select(implode(', ', $select), false);
     $CI->db->from($leadsT . ' l');
-    // Pipeline view: open stages + lost (exclude junk).
+    $CI->db->join(db_prefix() . 'leads_status st', 'st.id = l.status', 'inner');
     $CI->db->where('l.junk', 0);
+    $CI->db->where(siba_leads_reports_is_open_sql(), null, false);
     siba_leads_reports_apply_common_filters($CI, $filters, $dateExpr);
 
-    $groupCols = $dims['group'];
-    $groupCols[] = 'l.lost';
-    $CI->db->group_by($groupCols);
+    $CI->db->group_by($dims['group']);
     $CI->db->order_by('lead_count', 'DESC');
 
     $rows = $CI->db->get()->result_array();
     $total = 0;
     $totalValue = 0.0;
     foreach ($rows as &$row) {
-        if ((int) ($row['dim_lost'] ?? 0) === 1) {
-            $row['is_lost_bucket'] = 1;
-        }
         $row = siba_leads_reports_enrich_row($row, $groupBy, $filters['date_bucket'] ?? 'day');
         $total += (int) ($row['lead_count'] ?? 0);
         $totalValue += (float) ($row['lead_value'] ?? 0);
@@ -1959,15 +1910,16 @@ function siba_leads_reports_sources(array $filters, array $groupBy): array
  *
  * @return array{rows:array, summary:array}
  */
-function siba_leads_reports_speed(array $filters, array $groupBy): array
+function siba_leads_reports_speed(array $filters, array $groupBy, bool $byRegistration = false): array
 {
     $CI       = &get_instance();
     $leadsT   = db_prefix() . 'leads';
     $saleDate = siba_leads_reports_sale_date_sql('l');
+    $dateExpr = $byRegistration ? 'l.dateadded' : $saleDate;
     $bucket   = $filters['date_bucket'] ?? 'day';
-    $dims     = siba_leads_reports_dimension_sql($groupBy, $saleDate, $bucket, 'l');
+    $dims     = siba_leads_reports_dimension_sql($groupBy, $dateExpr, $bucket, 'l');
 
-    $dayExpr = 'DATEDIFF(' . $saleDate . ', l.dateadded)';
+    $dayExpr = '(TIMESTAMPDIFF(SECOND, l.dateadded, ' . $saleDate . ') / 86400)';
     $select  = $dims['select'];
     $select[] = 'COUNT(*) AS sale_count';
     $select[] = 'AVG(' . $dayExpr . ') AS avg_days';
@@ -1976,10 +1928,11 @@ function siba_leads_reports_speed(array $filters, array $groupBy): array
 
     $CI->db->select(implode(', ', $select), false);
     $CI->db->from($leadsT . ' l');
+    $CI->db->where('l.junk', 0);
     $CI->db->where($saleDate . ' IS NOT NULL', null, false);
     $CI->db->where($dayExpr . ' IS NOT NULL', null, false);
     $CI->db->where($dayExpr . ' >= 0', null, false);
-    siba_leads_reports_apply_common_filters($CI, $filters, $saleDate);
+    siba_leads_reports_apply_common_filters($CI, $filters, $dateExpr);
 
     if (!empty($dims['group'])) {
         $CI->db->group_by($dims['group']);
@@ -1996,18 +1949,20 @@ function siba_leads_reports_speed(array $filters, array $groupBy): array
 
     foreach ($rows as &$row) {
         $count = (int) ($row['sale_count'] ?? 0);
-        $avg   = round((float) ($row['avg_days'] ?? 0), 1);
-        $min   = (int) ($row['min_days'] ?? 0);
-        $max   = (int) ($row['max_days'] ?? 0);
+        $avg   = (float) ($row['avg_days'] ?? 0);
+        $min   = (float) ($row['min_days'] ?? 0);
+        $max   = (float) ($row['max_days'] ?? 0);
         $row['sale_count'] = $count;
-        $row['avg_days']   = $avg;
+        $row['avg_days']   = round($avg, 1);
         $row['min_days']   = $min;
         $row['max_days']   = $max;
         $row = siba_leads_reports_enrich_row($row, $groupBy, $bucket);
         $sumCount += $count;
         $weighted += $avg * $count;
-        $minAll = $minAll === null ? $min : min($minAll, $min);
-        $maxAll = $maxAll === null ? $max : max($maxAll, $max);
+        if ($count > 0) {
+            $minAll = $minAll === null ? $min : min($minAll, $min);
+            $maxAll = $maxAll === null ? $max : max($maxAll, $max);
+        }
     }
     unset($row);
 
@@ -2084,6 +2039,12 @@ function siba_leads_reports_sales(array $filters, array $groupBy): array
     ];
 }
 
+function siba_leads_reports_stage_entry_sql(): string
+{
+    return 'CASE WHEN l.last_status_change >= l.dateadded AND l.last_status_change <= NOW()'
+        . ' THEN l.last_status_change ELSE l.dateadded END';
+}
+
 /**
  * Average time leads remain in each kanban column (pipeline status).
  *
@@ -2123,36 +2084,22 @@ function siba_leads_reports_stage_time(array $filters, array $groupBy): array
             'max_done_days'=> null,
         ];
         if ($name !== '') {
-            $nameToId[mb_strtolower($name, 'UTF-8')] = $id;
+            $key = mb_strtolower($name, 'UTF-8');
+            $nameToId[$key] = isset($nameToId[$key]) ? 0 : $id;
         }
     }
 
-    // MySQL 8 rejects DATETIME compared to '' — treat NULL / zero-dates as missing.
-    $enteredExpr = 'CASE'
-        . ' WHEN l.last_status_change IS NOT NULL'
-        . " AND l.last_status_change >= '1971-01-01 00:00:00'"
-        . ' THEN l.last_status_change'
-        . ' ELSE l.dateadded END';
+    $enteredExpr = siba_leads_reports_stage_entry_sql();
     $daysExpr    = '(TIMESTAMPDIFF(SECOND, ' . $enteredExpr . ', NOW()) / 86400)';
 
     $CI->db->select('l.status AS status_id, ' . $daysExpr . ' AS days_in_status, l.id', false);
     $CI->db->from($leadsT . ' l');
-    $CI->db->where('l.lost', 0);
     $CI->db->where('l.junk', 0);
-    if (function_exists('siba_leads_kanban_open_where_sql')) {
-        $CI->db->where(siba_leads_kanban_open_where_sql('l'), null, false);
-    } else {
-        $CI->db->where(
-            '(l.date_converted IS NULL OR l.date_converted < \'1971-01-01 00:00:00\')',
-            null,
-            false
-        );
-    }
+    $CI->db->where(siba_leads_reports_is_open_sql(), null, false);
     $CI->db->where($enteredExpr . ' IS NOT NULL', null, false);
     $CI->db->where($daysExpr . ' IS NOT NULL', null, false);
     $CI->db->where($daysExpr . ' >= 0', null, false);
-    // Filter by when the card entered the current column (or was created).
-    siba_leads_reports_apply_common_filters($CI, $filters, $enteredExpr);
+    siba_leads_reports_apply_common_filters($CI, $filters, 'l.dateadded');
 
     foreach ($CI->db->get()->result_array() as $row) {
         $sid = (int) ($row['status_id'] ?? 0);
@@ -2170,62 +2117,53 @@ function siba_leads_reports_stage_time(array $filters, array $groupBy): array
             : max($byId[$sid]['max_open_days'], $days);
     }
 
-    // Completed stays from status-change activity (best-effort; matches by status name).
+    // Find the previous move independently of the exit-date filter.
     if ($CI->db->table_exists($logT) && $nameToId !== []) {
-        $CI->db->reset_query();
-        $CI->db->select('a.leadid, a.additional_data, a.date, l.dateadded, l.assigned, l.source');
-        $CI->db->from($logT . ' a');
-        $CI->db->join($leadsT . ' l', 'l.id = a.leadid', 'inner');
-        $CI->db->where('a.description', 'not_lead_activity_status_updated');
-        siba_leads_reports_apply_common_filters($CI, $filters, 'a.date');
-        $CI->db->order_by('a.leadid', 'ASC');
-        $CI->db->order_by('a.date', 'ASC');
-        $CI->db->order_by('a.id', 'ASC');
-        $CI->db->limit(20000);
-        $logRows = $CI->db->get()->result_array();
-
-        $prevByLead = [];
-        foreach ($logRows as $log) {
-            $leadId = (int) ($log['leadid'] ?? 0);
-            if ($leadId < 1) {
-                continue;
-            }
-            $payload = @unserialize($log['additional_data'] ?? '');
-            if (!is_array($payload) || count($payload) < 3) {
-                continue;
-            }
-            $fromName = mb_strtolower(trim((string) $payload[1]), 'UTF-8');
-            $toName   = mb_strtolower(trim((string) $payload[2]), 'UTF-8');
-            $at       = strtotime((string) ($log['date'] ?? ''));
-            if ($at === false) {
-                continue;
-            }
-
-            if (!isset($prevByLead[$leadId])) {
-                $created = strtotime((string) ($log['dateadded'] ?? ''));
-                $prevByLead[$leadId] = $created !== false ? $created : $at;
-            }
-
-            $fromId = $nameToId[$fromName] ?? 0;
-            if ($fromId > 0 && isset($byId[$fromId])) {
-                $seconds = $at - (int) $prevByLead[$leadId];
-                if ($seconds >= 0) {
-                    $days = $seconds / 86400;
-                    $byId[$fromId]['done_count']++;
-                    $byId[$fromId]['sum_done_days'] += $days;
-                    $byId[$fromId]['min_done_days'] = $byId[$fromId]['min_done_days'] === null
-                        ? $days
-                        : min($byId[$fromId]['min_done_days'], $days);
-                    $byId[$fromId]['max_done_days'] = $byId[$fromId]['max_done_days'] === null
-                        ? $days
-                        : max($byId[$fromId]['max_done_days'], $days);
+        $previousMove = '(SELECT p.id FROM ' . $logT . ' p'
+            . " WHERE p.leadid = a.leadid AND p.description = 'not_lead_activity_status_updated'"
+            . ' AND (p.date < a.date OR (p.date = a.date AND p.id < a.id))'
+            . ' ORDER BY p.date DESC, p.id DESC LIMIT 1)';
+        $lastId = 0;
+        $batchSize = 1000;
+        do {
+            $CI->db->select('a.id, a.additional_data, prev.additional_data AS previous_move', false);
+            $CI->db->select('TIMESTAMPDIFF(SECOND, COALESCE(prev.date, l.dateadded), a.date) / 86400 AS days', false);
+            $CI->db->from($logT . ' a');
+            $CI->db->join($leadsT . ' l', 'l.id = a.leadid', 'inner');
+            $CI->db->join($logT . ' prev', 'prev.id = ' . $previousMove, 'left', false);
+            $CI->db->where('a.description', 'not_lead_activity_status_updated');
+            $CI->db->where('a.id >', $lastId);
+            $CI->db->where('l.junk', 0);
+            siba_leads_reports_apply_common_filters($CI, $filters, 'a.date');
+            $logs = $CI->db->order_by('a.id', 'ASC')->limit($batchSize)->get()->result_array();
+            foreach ($logs as $log) {
+                $lastId = (int) $log['id'];
+                $payload = @unserialize((string) $log['additional_data'], ['allowed_classes' => false]);
+                if (!is_array($payload) || !is_string($payload[1] ?? null) || $log['days'] === null || (float) $log['days'] < 0) {
+                    continue;
                 }
-            }
+                $fromName = mb_strtolower(trim($payload[1]), 'UTF-8');
+                $fromId = $nameToId[$fromName] ?? 0;
+                if ($fromId < 1) {
+                    continue;
+                }
+                if ($log['previous_move'] !== null) {
+                    $previous = @unserialize((string) $log['previous_move'], ['allowed_classes' => false]);
+                    if (!is_array($previous) || !is_string($previous[2] ?? null)
+                        || mb_strtolower(trim($previous[2]), 'UTF-8') !== $fromName) {
+                        continue;
+                    }
+                }
 
-            // Next segment starts when entering the new status.
-            $prevByLead[$leadId] = $at;
-            unset($toName);
-        }
+                $days = (float) $log['days'];
+                $stage = &$byId[$fromId];
+                $stage['done_count']++;
+                $stage['sum_done_days'] += $days;
+                $stage['min_done_days'] = min($stage['min_done_days'] ?? $days, $days);
+                $stage['max_done_days'] = max($stage['max_done_days'] ?? $days, $days);
+                unset($stage);
+            }
+        } while (count($logs) === $batchSize);
     }
 
     $rows = [];
@@ -2240,15 +2178,12 @@ function siba_leads_reports_stage_time(array $filters, array $groupBy): array
         $avgOpen = $openCount > 0 ? round($row['sum_open_days'] / $openCount, 1) : 0.0;
         $avgDone = $doneCount > 0 ? round($row['sum_done_days'] / $doneCount, 1) : 0.0;
 
-        // Prefer completed-stay average when available; else ongoing average.
         $sampleCount = $doneCount + $openCount;
-        $avgCombined = 0.0;
-        if ($sampleCount > 0) {
-            $avgCombined = round(
-                (($avgDone * $doneCount) + ($avgOpen * $openCount)) / $sampleCount,
-                1
-            );
-        }
+        $sumDays = $row['sum_done_days'] + $row['sum_open_days'];
+        $avgCombined = $sampleCount > 0 ? round($sumDays / $sampleCount, 1) : 0.0;
+        $minDays = array_filter([$row['min_open_days'], $row['min_done_days']], static function ($value) {
+            return $value !== null;
+        });
 
         $rows[] = [
             'status_id'       => $row['status_id'],
@@ -2261,9 +2196,7 @@ function siba_leads_reports_stage_time(array $filters, array $groupBy): array
             'avg_open_days'   => $avgOpen,
             'avg_done_days'   => $avgDone,
             'avg_days'        => $avgCombined,
-            'min_days'        => $row['min_open_days'] !== null ? round((float) $row['min_open_days'], 1) : (
-                $row['min_done_days'] !== null ? round((float) $row['min_done_days'], 1) : 0.0
-            ),
+            'min_days'        => $minDays !== [] ? round(min($minDays), 1) : 0.0,
             'max_days'        => max(
                 $row['max_open_days'] !== null ? (float) $row['max_open_days'] : 0.0,
                 $row['max_done_days'] !== null ? (float) $row['max_done_days'] : 0.0
@@ -2272,9 +2205,9 @@ function siba_leads_reports_stage_time(array $filters, array $groupBy): array
         ];
 
         $totalOpen += $openCount;
-        $weightedOpen += $avgOpen * $openCount;
+        $weightedOpen += $row['sum_open_days'];
         $totalDone += $doneCount;
-        $weightedDone += $avgDone * $doneCount;
+        $weightedDone += $row['sum_done_days'];
     }
 
     $overallSamples = $totalOpen + $totalDone;
@@ -2308,7 +2241,7 @@ function siba_leads_reports_staff(array $filters, array $groupBy): array
 {
     $groupBy = ['assigned'];
     $analysis = siba_leads_reports_analysis($filters, $groupBy);
-    $speed    = siba_leads_reports_speed($filters, $groupBy);
+    $speed    = siba_leads_reports_speed($filters, $groupBy, true);
 
     $speedByAssigned = [];
     foreach ($speed['rows'] as $row) {
@@ -2320,9 +2253,7 @@ function siba_leads_reports_staff(array $filters, array $groupBy): array
     foreach ($analysis['rows'] as $row) {
         $key = (string) ($row['dim_assigned'] ?? '');
         $spd = $speedByAssigned[$key] ?? null;
-        $row['avg_days'] = $spd ? (float) ($spd['avg_days'] ?? 0) : 0.0;
-        $row['min_days'] = $spd ? (int) ($spd['min_days'] ?? 0) : 0;
-        $row['max_days'] = $spd ? (int) ($spd['max_days'] ?? 0) : 0;
+        $row['avg_days'] = $spd['avg_days'] ?? null;
         $rows[] = $row;
     }
 
@@ -2338,7 +2269,7 @@ function siba_leads_reports_staff(array $filters, array $groupBy): array
             'fail_count'      => (int) ($analysis['summary']['fail_count'] ?? 0),
             'open_count'      => (int) ($analysis['summary']['open_count'] ?? 0),
             'conversion_rate' => (float) ($analysis['summary']['conversion_rate'] ?? 0),
-            'avg_days'        => (float) ($speed['summary']['avg_days'] ?? 0),
+            'avg_days'        => !empty($speed['summary']['sale_count']) ? $speed['summary']['avg_days'] : null,
         ],
     ];
 }
@@ -2378,24 +2309,16 @@ function siba_leads_reports_aging(array $filters, array $groupBy): array
         ];
     }
 
-    $enteredExpr = 'CASE'
-        . ' WHEN l.last_status_change IS NOT NULL'
-        . " AND l.last_status_change >= '1971-01-01 00:00:00'"
-        . ' THEN l.last_status_change'
-        . ' ELSE l.dateadded END';
+    $enteredExpr = siba_leads_reports_stage_entry_sql();
     $daysExpr = '(TIMESTAMPDIFF(SECOND, ' . $enteredExpr . ', NOW()) / 86400)';
 
     $CI->db->select('l.status AS status_id, ' . $daysExpr . ' AS days_in_status', false);
     $CI->db->from($leadsT . ' l');
-    if (function_exists('siba_leads_kanban_open_where_sql')) {
-        $CI->db->where(siba_leads_kanban_open_where_sql('l'), null, false);
-    } else {
-        $CI->db->where('l.lost', 0);
-        $CI->db->where('l.junk', 0);
-    }
+    $CI->db->where('l.junk', 0);
+    $CI->db->where(siba_leads_reports_is_open_sql(), null, false);
     $CI->db->where($daysExpr . ' IS NOT NULL', null, false);
     $CI->db->where($daysExpr . ' >= 0', null, false);
-    siba_leads_reports_apply_common_filters($CI, $filters, $enteredExpr);
+    siba_leads_reports_apply_common_filters($CI, $filters, 'l.dateadded');
 
     $totals = ['b0_2' => 0, 'b3_7' => 0, 'b8_14' => 0, 'b15_30' => 0, 'b31' => 0];
     $sumDays = 0.0;
@@ -2450,7 +2373,7 @@ function siba_leads_reports_aging(array $filters, array $groupBy): array
 }
 
 /**
- * First-response speed: days from dateadded to lastcontact.
+ * First recorded contact, with the lead's saved contact date for older records.
  *
  * @return array{rows:array, summary:array}
  */
@@ -2466,18 +2389,30 @@ function siba_leads_reports_response(array $filters, array $groupBy): array
     $dateExpr = 'l.dateadded';
     $dims     = siba_leads_reports_dimension_sql($groupBy, $dateExpr, $bucket, 'l');
 
-    $contactedExpr = '(l.lastcontact IS NOT NULL AND l.lastcontact >= \'1971-01-01 00:00:00\')';
-    $daysExpr = 'DATEDIFF(l.lastcontact, l.dateadded)';
+    $logTable = db_prefix() . 'lead_activity_log';
+    $hasActivity = $CI->db->table_exists($logTable);
+    $lastContact = 'CASE WHEN l.lastcontact >= l.dateadded AND l.lastcontact <= NOW() THEN l.lastcontact END';
+    $firstContact = $hasActivity
+        ? 'COALESCE(LEAST(contact.first_at, (' . $lastContact . ')), contact.first_at, (' . $lastContact . '))'
+        : '(' . $lastContact . ')';
+    $daysExpr = '(TIMESTAMPDIFF(SECOND, l.dateadded, ' . $firstContact . ') / 86400)';
 
     $select = $dims['select'];
     $select[] = 'COUNT(*) AS lead_count';
-    $select[] = 'SUM(CASE WHEN ' . $contactedExpr . ' THEN 1 ELSE 0 END) AS contacted_count';
-    $select[] = 'AVG(CASE WHEN ' . $contactedExpr . ' AND ' . $daysExpr . ' >= 0 THEN ' . $daysExpr . ' END) AS avg_days';
-    $select[] = 'MIN(CASE WHEN ' . $contactedExpr . ' AND ' . $daysExpr . ' >= 0 THEN ' . $daysExpr . ' END) AS min_days';
-    $select[] = 'MAX(CASE WHEN ' . $contactedExpr . ' AND ' . $daysExpr . ' >= 0 THEN ' . $daysExpr . ' END) AS max_days';
+    $select[] = 'COUNT(' . $firstContact . ') AS contacted_count';
+    $select[] = 'AVG(' . $daysExpr . ') AS avg_days';
+    $select[] = 'MIN(' . $daysExpr . ') AS min_days';
+    $select[] = 'MAX(' . $daysExpr . ') AS max_days';
 
     $CI->db->select(implode(', ', $select), false);
     $CI->db->from($leadsT . ' l');
+    if ($hasActivity) {
+        $CI->db->join('(SELECT a.leadid, MIN(a.date) AS first_at FROM ' . $logTable . ' a'
+            . ' INNER JOIN ' . $leadsT . ' lead ON lead.id = a.leadid'
+            . " WHERE a.description = 'not_lead_activity_contacted'"
+            . ' AND a.date >= lead.dateadded AND a.date <= NOW() GROUP BY a.leadid) contact',
+            'contact.leadid = l.id', 'left', false);
+    }
     $CI->db->where('l.junk', 0);
     siba_leads_reports_apply_common_filters($CI, $filters, $dateExpr);
     if (!empty($dims['group'])) {
@@ -2495,12 +2430,12 @@ function siba_leads_reports_response(array $filters, array $groupBy): array
     foreach ($rows as &$row) {
         $leads = (int) ($row['lead_count'] ?? 0);
         $contacted = (int) ($row['contacted_count'] ?? 0);
-        $avg = round((float) ($row['avg_days'] ?? 0), 1);
+        $avg = (float) ($row['avg_days'] ?? 0);
         $row['lead_count'] = $leads;
         $row['contacted_count'] = $contacted;
-        $row['avg_days'] = $avg;
-        $row['min_days'] = (int) ($row['min_days'] ?? 0);
-        $row['max_days'] = (int) ($row['max_days'] ?? 0);
+        $row['avg_days'] = $contacted > 0 ? round($avg, 1) : null;
+        $row['min_days'] = $contacted > 0 ? (float) $row['min_days'] : null;
+        $row['max_days'] = $contacted > 0 ? (float) $row['max_days'] : null;
         $row['contacted_rate'] = $leads > 0 ? round(($contacted / $leads) * 100, 1) : 0.0;
         $row = siba_leads_reports_enrich_row($row, $groupBy, $bucket);
         $sumLeads += $leads;
@@ -2515,7 +2450,7 @@ function siba_leads_reports_response(array $filters, array $groupBy): array
             'lead_count'      => $sumLeads,
             'contacted_count' => $sumContacted,
             'contacted_rate'  => $sumLeads > 0 ? round(($sumContacted / $sumLeads) * 100, 1) : 0.0,
-            'avg_days'        => $sumContacted > 0 ? round($weighted / $sumContacted, 1) : 0.0,
+            'avg_days'        => $sumContacted > 0 ? round($weighted / $sumContacted, 1) : null,
         ],
     ];
 }

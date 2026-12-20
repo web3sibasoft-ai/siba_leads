@@ -222,25 +222,25 @@ $lang['siba_leads_reports_incoming_desc'] = 'Leads registered in the period (dat
 $lang['siba_leads_reports_analysis'] = 'Deal analysis';
 $lang['siba_leads_reports_analysis_desc'] = 'Same logic as incoming deals with a fuller summary.';
 $lang['siba_leads_reports_pipeline'] = 'Deals in pipeline stages';
-$lang['siba_leads_reports_pipeline_desc'] = 'Snapshot of current status (kanban column) plus a separate lost bucket; junk excluded. Date filter uses dateadded.';
+$lang['siba_leads_reports_pipeline_desc'] = 'Current open leads by Kanban stage. The date range selects leads by registration date.';
 $lang['siba_leads_reports_speed'] = 'Conversion speed';
-$lang['siba_leads_reports_speed_desc'] = 'Won deals only; days from dateadded to sale date (siba_outcome_at first, else date_converted). Date filter uses sale date.';
+$lang['siba_leads_reports_speed_desc'] = 'Elapsed days from registration to a recorded win. The date range selects wins by win date.';
 $lang['siba_leads_reports_staff'] = 'Staff performance';
-$lang['siba_leads_reports_staff_desc'] = 'Per assigned owner: registered/won/lost/open from incoming logic + avg days to sale from speed report.';
+$lang['siba_leads_reports_staff_desc'] = 'Lead counts, conversion rates, and time to win by assigned owner, using leads registered in the selected period.';
 $lang['siba_leads_reports_aging'] = 'Open lead aging';
-$lang['siba_leads_reports_aging_desc'] = 'Open kanban cards only; days = time in current column from last_status_change (or dateadded) until now — not total lifetime open.';
-$lang['siba_leads_reports_response'] = 'First response time';
-$lang['siba_leads_reports_response_desc'] = 'Days from dateadded to Perfex lastcontact (last contact, not necessarily first). Date filter uses dateadded.';
+$lang['siba_leads_reports_aging_desc'] = 'Current open leads grouped by their time in the current stage. The date range selects leads by registration date.';
+$lang['siba_leads_reports_response'] = 'First recorded contact';
+$lang['siba_leads_reports_response_desc'] = 'Elapsed days to the earliest recorded contact. The saved contact date is used when earlier or when there is no contact activity. The date range selects leads by registration date.';
 $lang['siba_leads_reports_sources'] = 'Incoming deal sources';
 $lang['siba_leads_reports_sources_desc'] = 'Registered lead counts by source field, on time or source axis. Junk excluded.';
 $lang['siba_leads_reports_sales'] = 'Sales analysis';
 $lang['siba_leads_reports_sales_desc'] = 'Won deals by sale date and lead_value.';
 $lang['siba_leads_reports_failures'] = 'Incoming failure reasons';
-$lang['siba_leads_reports_failures_desc'] = 'lost or siba_outcome=failed leads with siba_failure_reason_id. Date filter uses dateadded; stage axis uses siba_failed_from_status.';
+$lang['siba_leads_reports_failures_desc'] = 'Failure reasons for leads registered in the selected period. The stage breakdown uses the stage recorded at failure.';
 $lang['siba_leads_reports_conversion'] = 'Conversion rate';
-$lang['siba_leads_reports_conversion_desc'] = 'Same incoming population: rate = won ÷ all registered × 100. Date filter on dateadded; axis time or assigned.';
+$lang['siba_leads_reports_conversion_desc'] = 'Won leads divided by all non-junk leads registered in the selected period.';
 $lang['siba_leads_reports_stage_time'] = 'Avg time in columns';
-$lang['siba_leads_reports_stage_time_desc'] = 'Avg days per column: current open cards (from last_status_change) + completed stays from status-change activity log.';
+$lang['siba_leads_reports_stage_time_desc'] = 'Current open cards are filtered by registration date. Completed stage stays are filtered by exit date.';
 $lang['siba_leads_reports_stage_open_cards'] = 'Open cards';
 $lang['siba_leads_reports_stage_completed_stays'] = 'Completed stays';
 $lang['siba_leads_reports_col_avg_days_in_column'] = 'Avg days in column';
@@ -251,14 +251,15 @@ $lang['siba_leads_reports_aging_3_7'] = '3–7 days';
 $lang['siba_leads_reports_aging_8_14'] = '8–14 days';
 $lang['siba_leads_reports_aging_15_30'] = '15–30 days';
 $lang['siba_leads_reports_aging_31'] = '31+ days';
-$lang['siba_leads_reports_col_contacted'] = 'Has lastcontact';
+$lang['siba_leads_reports_col_contacted'] = 'Leads with a recorded contact';
 $lang['siba_leads_reports_col_contacted_rate'] = 'Contacted %';
-$lang['siba_leads_reports_col_avg_response_days'] = 'Avg days to lastcontact';
+$lang['siba_leads_reports_col_avg_response_days'] = 'Avg days to first recorded contact';
+$lang['siba_leads_reports_invalid_date_range'] = 'Enter a valid date range with the start date on or before the end date.';
 $lang['siba_leads_reports_date_bucket'] = 'Date grouping';
 $lang['siba_leads_reports_bucket_day'] = 'By day';
 $lang['siba_leads_reports_bucket_week'] = 'By week';
-$lang['siba_leads_reports_bucket_month'] = 'By month';
-$lang['siba_leads_reports_bucket_quarter'] = 'By quarter (3 months)';
+$lang['siba_leads_reports_bucket_month'] = 'By Gregorian month';
+$lang['siba_leads_reports_bucket_quarter'] = 'By Gregorian quarter';
 $lang['siba_leads_reports_week_range'] = 'Week %s';
 $lang['siba_leads_reports_week_of'] = 'Week of %s';
 $lang['siba_leads_reports_week_jalali'] = 'Week %s of %s %s';
@@ -275,7 +276,7 @@ $lang['siba_leads_reports_dim_date'] = 'Date';
 $lang['siba_leads_reports_dim_status'] = 'Pipeline stage';
 $lang['siba_leads_reports_status_none'] = 'No stage';
 $lang['siba_leads_reports_total_leads'] = 'Total leads';
-$lang['siba_leads_reports_total_sales'] = 'Total sales';
+$lang['siba_leads_reports_total_sales'] = 'Won leads';
 $lang['siba_leads_reports_total_failures'] = 'Total failures';
 $lang['siba_leads_reports_total_open'] = 'Open deals';
 $lang['siba_leads_reports_total_value'] = 'Sales value';
@@ -285,7 +286,7 @@ $lang['siba_leads_reports_max_days'] = 'Slowest (days)';
 $lang['siba_leads_reports_avg_value'] = 'Avg. deal value';
 $lang['siba_leads_reports_conversion_rate'] = 'Conversion rate';
 $lang['siba_leads_reports_col_leads'] = 'Leads';
-$lang['siba_leads_reports_col_sales'] = 'Sales';
+$lang['siba_leads_reports_col_sales'] = 'Won leads';
 $lang['siba_leads_reports_col_failures'] = 'Count';
 $lang['siba_leads_reports_col_open'] = 'Open';
 $lang['siba_leads_reports_col_sale_value'] = 'Value';
@@ -354,13 +355,7 @@ $lang['siba_leads_reports_help_sources'] = ''
 . '<p><strong>3) Example</strong><br>'
 . '40 website vs 10 Instagram → website column is 4× taller.</p>';
 
-$lang['siba_leads_reports_help_failures'] = ''
-. '<p><strong>1) Software behavior</strong><br>'
-. '“Mark failed” stores <code>siba_failure_reason_id</code>, keeps the column in <code>siba_failed_from_status</code>, then sets <code>lost=1</code> and <code>status=0</code> (leaves kanban).</p>'
-. '<p><strong>2) Report rule</strong><br>'
-. 'Only <code>lost=1</code> or <code>siba_outcome=failed</code>. Grouped by reason. Date filter uses <code>dateadded</code> (not failure time). Stage axis uses <code>siba_failed_from_status</code>, not current status.</p>'
-. '<p><strong>3) Example</strong><br>'
-. '18 of 30 failures = “price” → ~60% of the pie.</p>';
+$lang['siba_leads_reports_help_failures'] = '<p>Counts non-junk leads from the same registration cohort as Incoming Deals. The failure breakdown uses the recorded reason and stage at failure.</p>';
 
 $lang['siba_leads_reports_help_conversion'] = ''
 . '<p><strong>1) Software behavior</strong><br>'
@@ -370,53 +365,17 @@ $lang['siba_leads_reports_help_conversion'] = ''
 . '<p><strong>3) Example</strong><br>'
 . 'Ali: 50 registered, 10 won → 20%.</p>';
 
-$lang['siba_leads_reports_help_pipeline'] = ''
-. '<p><strong>1) Software behavior</strong><br>'
-. 'Dragging a kanban card changes <code>status</code> and usually <code>last_status_change</code>. Mark failed removes the card (<code>lost=1</code>).</p>'
-. '<p><strong>2) Report rule</strong><br>'
-. 'Snapshot by current <code>status</code> plus a lost bucket; junk excluded. Date filter uses <code>dateadded</code> to include leads, but the chart axis is current column — not a time trend.</p>'
-. '<p><strong>3) Example</strong><br>'
-. 'Half the pie on “Proposal” → most open cards sit there now.</p>';
+$lang['siba_leads_reports_help_pipeline'] = '<p>Counts open leads in their current Kanban stage. The date range selects leads by registration date.</p>';
 
-$lang['siba_leads_reports_help_stage_time'] = ''
-. '<p><strong>1) Software behavior</strong><br>'
-. 'Moving cards between columns writes status-update activity and sets <code>last_status_change</code>.</p>'
-. '<p><strong>2) Report rule</strong><br>'
-. 'Per column: open cards = days from <code>last_status_change</code> (or <code>dateadded</code>) to now; completed stays = enter→leave from activity log. Chart average mixes both samples.</p>'
-. '<p><strong>3) Example</strong><br>'
-. 'Negotiation avg 12 days vs first contact 2 → bottleneck is negotiation.</p>';
+$lang['siba_leads_reports_help_stage_time'] = '<p>Current stage time runs from the last stage change or registration to now. Completed stays run between recorded stage moves. A previous move can predate the selected exit window.</p>';
 
-$lang['siba_leads_reports_help_speed'] = ''
-. '<p><strong>1) Software behavior</strong><br>'
-. 'A win is recorded when the user marks success (<code>siba_outcome_at</code>) or converts to customer (<code>date_converted</code>).</p>'
-. '<p><strong>2) Report rule</strong><br>'
-. 'Only leads with a sale date. Days = DATEDIFF(sale_date, dateadded) where sale_date prefers <code>siba_outcome_at</code> then <code>date_converted</code>. Date filter uses <u>sale date</u>. Axis: time / assigned / source.</p>'
-. '<p><strong>3) Example</strong><br>'
-. 'Created day 1, marked success day 8 → 7 days.</p>';
+$lang['siba_leads_reports_help_speed'] = '<p>Uses elapsed time from registration to a valid win timestamp. Explicit Siba wins use the outcome time when available, with customer conversion as the fallback. The selected range applies to the win date.</p>';
 
-$lang['siba_leads_reports_help_staff'] = ''
-. '<p><strong>1) Software behavior</strong><br>'
-. 'Owner is the lead <code>assigned</code> field (manual or auto-assign).</p>'
-. '<p><strong>2) Report rule</strong><br>'
-. 'Per owner: counts from incoming logic (date filter on <code>dateadded</code>); avg days to sale from speed (that part filters on sale date). Those two date bases can differ in one range.</p>'
-. '<p><strong>3) Example</strong><br>'
-. 'Reza 100 leads / 10 wins (10%); Sara 40 / 12 (30%) → Sara converts better.</p>';
+$lang['siba_leads_reports_help_staff'] = '<p>Uses one group of leads registered in the selected period for all metrics. The time-to-win average uses the won leads in that group with valid timestamps.</p>';
 
-$lang['siba_leads_reports_help_aging'] = ''
-. '<p><strong>1) Software behavior</strong><br>'
-. 'A card stays on kanban while not lost/junk and not converted. Column moves update <code>last_status_change</code>.</p>'
-. '<p><strong>2) Report rule</strong><br>'
-. 'Open kanban leads only. Days = time in <u>current column</u> from <code>last_status_change</code> (else <code>dateadded</code>) until now, then bucketed 0–2 / 3–7 / 8–14 / 15–30 / 31+. Not total lifetime since create.</p>'
-. '<p><strong>3) Example</strong><br>'
-. 'Lead created 20 days ago, moved to Proposal 3 days ago → ages in Proposal’s 3–7 bucket.</p>';
+$lang['siba_leads_reports_help_aging'] = '<p>Uses open leads registered in the selected period. Each lead is placed in a bucket based on elapsed time in its current stage.</p>';
 
-$lang['siba_leads_reports_help_response'] = ''
-. '<p><strong>1) Software behavior</strong><br>'
-. 'Perfex updates <code>lastcontact</code> when a contact date is saved on the lead (Last Contact field).</p>'
-. '<p><strong>2) Report rule</strong><br>'
-. 'Days = DATEDIFF(lastcontact, dateadded). Empty lastcontact = not contacted. Date filter on <code>dateadded</code>. Owner axis = <code>assigned</code>. A later contact moves lastcontact forward — not strictly “first” contact.</p>'
-. '<p><strong>3) Example</strong><br>'
-. 'Created Sat, contacted Wed → 3 days; contacted again Fri → distance to Friday is used.</p>';
+$lang['siba_leads_reports_help_response'] = '<p>Uses the earliest contact activity or saved contact date on or after registration. For older leads with only a saved contact date, that date is the available evidence. The selected range applies to registration.</p>';
 
 $lang['siba_leads_failed'] = 'Failed leads';
 $lang['siba_leads_failed_desc'] = 'Leads marked as failed (with reason). They no longer appear on the kanban.';

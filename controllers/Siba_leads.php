@@ -1038,19 +1038,15 @@ class Siba_leads extends AdminController
         $this->load->model('leads_model');
         $this->load->model('staff_model');
 
-        $filters = siba_leads_reports_parse_filters($this->input);
         $allowedTabs = siba_leads_allowed_report_tabs();
         if (empty($allowedTabs)) {
             access_denied(SIBA_LEADS_MODULE_NAME);
         }
 
-        if (!in_array($filters['report'], $allowedTabs, true)) {
-            $filters['report'] = $allowedTabs[0];
-        }
-
+        $filters = siba_leads_reports_parse_filters($this->input, $allowedTabs);
         $groupBy = $filters['group_by'];
 
-        $result = siba_leads_reports_run($filters, $groupBy);
+        $result = $filters['date_error'] ? [] : siba_leads_reports_run($filters, $groupBy);
 
         $data['title']     = _l('siba_leads_reports');
         $data['filters']   = $filters;
