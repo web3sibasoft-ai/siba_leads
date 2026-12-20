@@ -1577,23 +1577,28 @@ function siba_leads_lead_modal_outcome_banner($lead = null): void
     $CI->load->view('siba_leads/partials/outcome_banner', ['banner' => $banner]);
 }
 
-/**
- * Build lead → order action meta for modal/card reuse.
- *
- * @param object|array|int $lead
- * @return array{href:?string,label:string,icon:string,class:string,onclick:?string}|null
- */
-function siba_leads_lead_order_action($lead)
+function siba_leads_add_order_url(int $leadId, int $customerId): string
 {
-    if (!staff_can('creat_order', 'siba_license')) {
-        return null;
+    return $customerId > 0
+        ? admin_url('siba_license/show_add_orders/' . $customerId)
+        : admin_url('siba_license/show_add_orders/' . $leadId . '/lead');
+}
+
+/**
+ * @param object|array|int|null $lead
+ * @return list<array{href:?string,label:string,icon:string,class:string,onclick:?string}>
+ */
+function siba_leads_lead_modal_order_actions($lead): array
+{
+    if (!$lead || !staff_can('creat_order', 'siba_license')) {
+        return [];
     }
 
     $CI = &get_instance();
     if (is_numeric($lead)) {
         $leadId = (int) $lead;
         if ($leadId < 1) {
-            return null;
+            return [];
         }
         if (!class_exists('leads_model', false)) {
             $CI->load->model('leads_model');
@@ -1602,13 +1607,13 @@ function siba_leads_lead_order_action($lead)
     }
 
     if (!$lead) {
-        return null;
+        return [];
     }
 
     $asArray = is_array($lead) ? $lead : (array) $lead;
     $leadId  = (int) ($asArray['id'] ?? 0);
     if ($leadId < 1) {
-        return null;
+        return [];
     }
 
     $leadIsClient = false;
@@ -1627,6 +1632,14 @@ function siba_leads_lead_order_action($lead)
     if ($clientUserId < 1 && !empty($asArray['related_client_userid'])) {
         $clientUserId = (int) $asArray['related_client_userid'];
     }
+
+    $actions = [[
+        'href'    => siba_leads_add_order_url($leadId, $clientUserId),
+        'label'   => _l('siba_leads_card_add_order'),
+        'icon'    => 'fa fa-cart-plus',
+        'class'   => 'siba-lead-modal-order-tab is-add-order',
+        'onclick' => null,
+    ]];
 
     $activeOrderId = (int) ($asArray['active_order_id'] ?? 0);
     $existingOrderId = (int) ($asArray['existing_order_id'] ?? 0);
@@ -1701,22 +1714,24 @@ function siba_leads_lead_order_action($lead)
         $needsPayment = $invoiceId > 0 && !$invoicePaid && !$invoiceExpired;
 
         if ($orderExpired) {
-            return [
+            $actions[] = [
                 'href'    => null,
                 'label'   => _l('siba_leads_card_invoice_expired'),
                 'icon'    => 'fa fa-ban',
                 'class'   => 'siba-lead-modal-order-tab is-expired',
                 'onclick' => null,
             ];
+            return $actions;
         }
         if ($needsPayment) {
-            return [
+            $actions[] = [
                 'href'    => admin_url('invoices/list_invoices/' . $invoiceId),
                 'label'   => _l('siba_leads_card_awaiting_payment'),
                 'icon'    => 'fa fa-clock',
                 'class'   => 'siba-lead-modal-order-tab is-awaiting',
                 'onclick' => null,
             ];
+            return $actions;
         }
 
         $financeReady = true;
@@ -1733,26 +1748,28 @@ function siba_leads_lead_order_action($lead)
         }
 
         if (!$financeReady && !$pendingFinReq) {
-            return [
+            $actions[] = [
                 'href'    => '#',
                 'label'   => _l('siba_leads_card_complete_lead'),
                 'icon'    => 'fa fa-user-edit',
                 'class'   => 'siba-lead-modal-order-tab is-incomplete',
                 'onclick' => 'if (typeof siba_leads_prompt_complete_lead === \'function\') { siba_leads_prompt_complete_lead(' . $leadId . ', ' . json_encode($financeMissingMsg, JSON_UNESCAPED_UNICODE) . '); } else if (typeof init_lead === \'function\') { init_lead(' . $leadId . ', true); } return false;',
             ];
+            return $actions;
         }
 
         $finLabel = $pendingFinReq
             ? _l('siba_license_finan_approl_requested')
             : _l('siba_license_finan_approl_req');
 
-        return [
+        $actions[] = [
             'href'    => '#',
             'label'   => $finLabel,
             'icon'    => $pendingFinReq ? 'fa fa-hourglass-half' : 'fa fa-file-invoice-dollar',
             'class'   => 'siba-lead-modal-order-tab ' . ($pendingFinReq ? 'is-requested' : 'is-finance'),
             'onclick' => 'siba_leads_add_fin_approve_req(' . $activeOrderId . '); return false;',
         ];
+        return $actions;
     }
 
     if ($leadIsClient && $existingOrderId > 0) {
@@ -1760,7 +1777,7 @@ function siba_leads_lead_order_action($lead)
             ? admin_url('clients/client/' . $clientUserId . '?group=siba_license_reports')
             : admin_url('siba_license/manage_orders');
 
-        return [
+        $actions[] = [
             'href'    => $hasOrderUrl,
             'label'   => _l('siba_leads_card_has_order'),
             'icon'    => 'fa fa-check',
@@ -1769,53 +1786,29 @@ function siba_leads_lead_order_action($lead)
         ];
     }
 
-    $orderUrl = $clientUserId > 0
-        ? admin_url('siba_license/show_add_orders/' . $clientUserId)
-        : admin_url('siba_license/show_add_orders/' . $leadId . '/lead');
-
-    return [
-        'href'    => $orderUrl,
-        'label'   => _l('siba_leads_card_add_order'),
-        'icon'    => 'fa fa-cart-plus',
-        'class'   => 'siba-lead-modal-order-tab is-add-order',
-        'onclick' => null,
-    ];
+    return $actions;
 }
 
 /**
- * Lead modal tab item: ثبت سفارش (same flows as kanban card button).
+ * Render the lead modal order actions in the tab bar.
  *
  * @param object|array|null $lead
  */
 function siba_leads_lead_modal_order_tab($lead = null): void
 {
-    if ($lead === null || $lead === '' || $lead === 0) {
-        return;
-    }
+    foreach (siba_leads_lead_modal_order_actions($lead) as $action) {
+        $label = e($action['label']);
+        $content = '<i class="' . e($action['icon']) . ' menu-icon"></i>' . $label;
 
-    $action = siba_leads_lead_order_action($lead);
-    if ($action === null) {
-        return;
+        echo '<li role="presentation" class="' . e($action['class']) . '">';
+        if ($action['href'] === null) {
+            echo '<span class="siba-lead-modal-order-tab__link is-disabled" title="' . $label . '">' . $content . '</span>';
+        } else {
+            $onclick = !empty($action['onclick']) ? ' onclick="' . e($action['onclick']) . '"' : '';
+            echo '<a href="' . e($action['href']) . '"' . $onclick . ' title="' . $label . '">' . $content . '</a>';
+        }
+        echo '</li>';
     }
-
-    $href = $action['href'] !== null && $action['href'] !== '' ? $action['href'] : '#';
-    $onclick = !empty($action['onclick'])
-        ? ' onclick="' . htmlspecialchars($action['onclick'], ENT_QUOTES, 'UTF-8') . '"'
-        : '';
-
-    echo '<li role="presentation" class="' . e($action['class']) . '">';
-    if ($action['href'] === null) {
-        echo '<span class="siba-lead-modal-order-tab__link is-disabled" title="' . e($action['label']) . '">';
-        echo '<i class="' . e($action['icon']) . ' menu-icon"></i>';
-        echo e($action['label']);
-        echo '</span>';
-    } else {
-        echo '<a href="' . e($href) . '"' . $onclick . ' title="' . e($action['label']) . '">';
-        echo '<i class="' . e($action['icon']) . ' menu-icon"></i>';
-        echo e($action['label']);
-        echo '</a>';
-    }
-    echo '</li>';
 }
 
 /**

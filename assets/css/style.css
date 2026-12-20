@@ -1215,7 +1215,7 @@ body.modal-open .datepicker-plot-area {
     margin-inline-start: 4px;
 }
 
-#lead-modal .nav-tabs-segmented > li.siba-lead-modal-order-tab {
+#lead-modal .nav-tabs-segmented > li.siba-lead-modal-order-tab.is-add-order {
     margin-inline-start: auto;
 }
 

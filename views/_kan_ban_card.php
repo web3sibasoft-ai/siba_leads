@@ -397,9 +397,7 @@ $reminderDueAttr = $hasDueReminder ? e($reminderDueStatus) : '';
                 if ($orderCustomerId < 1) {
                     $orderCustomerId = (int) ($lead['related_client_userid'] ?? 0);
                 }
-                $leadOrderUrl = $orderCustomerId > 0
-                    ? admin_url('siba_license/show_add_orders/' . $orderCustomerId)
-                    : admin_url('siba_license/show_add_orders/' . (int) $lead['id'] . '/lead');
+                $leadOrderUrl = siba_leads_add_order_url((int) $lead['id'], $orderCustomerId);
                 $activeOrders = $lead['active_orders'] ?? [];
                 $financeReady = null;
                 $financeMissingMsg = '';
