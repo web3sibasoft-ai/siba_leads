@@ -678,28 +678,58 @@ function siba_leads_reports_quarter_label(string $key): string
  */
 function siba_leads_reports_registered(array $filters, array $groupBy): array
 {
-    $result = siba_leads_reports_analysis($filters, $groupBy);
+    return siba_leads_reports_analysis($filters, $groupBy);
+}
 
+/**
+ * Count wins by win date, split by whether registration was inside the full filter range.
+ */
+function siba_leads_reports_wins_by_date(array $filters, array $groupBy): array
+{
     $CI = &get_instance();
     $saleDate = siba_leads_reports_sale_date_sql();
+    $bucket = $filters['date_bucket'] ?? 'day';
+    // When the main chart stacks sources over time, group the wins by time alone.
+    $groupBy = in_array('date', $groupBy, true) ? ['date'] : $groupBy;
+    $dims = siba_leads_reports_dimension_sql($groupBy, $saleDate, $bucket);
     $registrationDates = siba_leads_reports_date_conditions($CI->db, $filters, 'l.dateadded');
     $outside = $registrationDates === [] ? '0'
         : 'COUNT(CASE WHEN NOT (' . implode(' AND ', $registrationDates) . ') THEN 1 END)';
 
-    $CI->db->select('COUNT(*) AS won_in_period, ' . $outside . ' AS won_from_outside_period', false);
+    $CI->db->select(array_merge($dims['select'], [
+        'COUNT(*) AS won_in_period',
+        $outside . ' AS won_from_outside_period',
+    ]), false);
     $CI->db->from(db_prefix() . 'leads l');
     $CI->db->where('l.junk', 0);
     $CI->db->where('TIMESTAMPDIFF(SECOND, l.dateadded, ' . $saleDate . ') >= 0', null, false);
     siba_leads_reports_apply_common_filters($CI, $filters, $saleDate);
-    $counts = $CI->db->get()->row_array();
+    if ($dims['group'] !== []) {
+        $CI->db->group_by($dims['group']);
+        if ($groupBy === ['date']) {
+            $CI->db->order_by('dim_date', 'ASC');
+        } else {
+            $CI->db->order_by('won_in_period', 'DESC')->order_by($dims['group'][0], 'ASC');
+        }
+    }
 
-    $wonInPeriod = (int) ($counts['won_in_period'] ?? 0);
-    $wonFromOutside = (int) ($counts['won_from_outside_period'] ?? 0);
-    $result['summary']['won_from_inside_period'] = $wonInPeriod - $wonFromOutside;
-    $result['summary']['won_from_outside_period'] = $wonFromOutside;
-    $result['summary']['won_in_period'] = $wonInPeriod;
+    $summary = ['won_from_inside_period' => 0, 'won_from_outside_period' => 0, 'won_in_period' => 0];
+    $rows = [];
+    foreach ($CI->db->get()->result_array() as $row) {
+        $total = (int) $row['won_in_period'];
+        $outside = (int) $row['won_from_outside_period'];
+        $counts = [
+            'won_from_inside_period' => $total - $outside,
+            'won_from_outside_period' => $outside,
+            'won_in_period' => $total,
+        ];
+        foreach ($counts as $key => $count) {
+            $summary[$key] += $count;
+        }
+        $rows[] = siba_leads_reports_enrich_row($counts + $row, $groupBy, $bucket);
+    }
 
-    return $result;
+    return ['summary' => $summary, 'rows' => $rows];
 }
 
 /**
@@ -869,6 +899,42 @@ function siba_leads_reports_hc_column_points(array $values, ?array $colors = nul
     }
 
     return $points;
+}
+
+function siba_leads_reports_wins_chart(array $rows): ?array
+{
+    if ($rows === []) {
+        return null;
+    }
+
+    $options = siba_leads_reports_hc_shell();
+    $options['chart']['height'] = 340;
+    $options['tooltip']['useHTML'] = false;
+    $options['plotOptions']['column']['stacking'] = 'normal';
+    $options['xAxis']['categories'] = array_map(static function (array $row): string {
+        return $row['dim_date_label'] ?? $row['dim_assigned_label'] ?? $row['dim_source_label'] ?? _l('siba_leads_reports_won_in_period');
+    }, $rows);
+    $options['series'] = [
+        [
+            'name' => _l('siba_leads_reports_won_from_inside_period'),
+            'data' => array_column($rows, 'won_from_inside_period'),
+            'color' => '#0f766e',
+        ],
+        [
+            'name' => _l('siba_leads_reports_won_from_outside_period'),
+            'data' => array_column($rows, 'won_from_outside_period'),
+            'color' => '#7c3aed',
+        ],
+        [
+            'name' => _l('siba_leads_reports_won_in_period'),
+            'data' => array_column($rows, 'won_in_period'),
+            'type' => 'line',
+            'color' => '#1d4ed8',
+            'marker' => ['enabled' => true],
+        ],
+    ];
+
+    return $options;
 }
 
 /**
@@ -1646,7 +1712,7 @@ function siba_leads_reports_conversion(array $filters, array $groupBy): array
 /**
  * Dispatch report runner by tab key.
  *
- * @return array{rows:array, summary:array}
+ * @return array{rows:array, summary:array, win_rows?:array}
  */
 function siba_leads_reports_run(array $filters, array $groupBy): array
 {
@@ -1693,6 +1759,12 @@ function siba_leads_reports_run(array $filters, array $groupBy): array
         default:
             $result = siba_leads_reports_registered($filters, $groupBy);
             break;
+    }
+
+    if (in_array($report, ['incoming', 'conversion', 'sources', 'speed', 'staff'], true)) {
+        $wins = siba_leads_reports_wins_by_date($filters, $groupBy);
+        $result['summary'] += $wins['summary'];
+        $result['win_rows'] = $wins['rows'];
     }
 
     return $result;

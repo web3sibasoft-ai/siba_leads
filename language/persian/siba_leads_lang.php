@@ -220,6 +220,7 @@ $lang['siba_leads_reports_registered'] = 'معاملات ورودی';
 $lang['siba_leads_reports_incoming'] = 'معاملات ورودی';
 $lang['siba_leads_reports_incoming_desc'] = 'سرنخ‌هایی که در بازه انتخابی ثبت شده‌اند (dateadded)، با وضعیت فعلی: جاری / موفق (siba_outcome=success یا date_converted) / ناموفق (lost یا siba_outcome=failed). محور: زمان یا مسئول (assigned).';
 $lang['siba_leads_reports_wins_by_date'] = 'لیدهای موفق بر اساس تاریخ موفقیت';
+$lang['siba_leads_reports_wins_by_date_desc'] = 'فیلتر تاریخ روی زمان ثبت موفقیت اعمال می‌شود. ثبت داخل یا خارج از بازه بر اساس کل بازهٔ انتخابی تعیین می‌شود.';
 $lang['siba_leads_reports_won_from_inside_period'] = 'ثبت و موفقیت هر دو در بازه';
 $lang['siba_leads_reports_won_from_outside_period'] = 'موفق در بازه، ثبت خارج از بازه';
 $lang['siba_leads_reports_won_in_period'] = 'کل موفق‌های بازه، با هر تاریخ ثبت';

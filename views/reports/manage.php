@@ -269,8 +269,22 @@ $axisUrl = static function ($axisKey) use ($buildQuery, $baseUrl, $report) {
                             <?php } ?>
                         </div>
 
-                        <?php if ($report === 'incoming') { ?>
+                        <?php if (!empty($chart) && !empty($rows)) { ?>
+                            <div id="siba-leads-report-chart" class="siba-report-chart-wrap siba-leads-report-chart"></div>
+                            <?php if ($isSources || ($isFailures && $axis !== 'reason') || $report === 'aging' || $report === 'staff') { ?>
+                                <div class="text-center tw-mt-3 siba-no-print siba-report-legend-actions">
+                                    <button type="button" id="siba-chart-select-all" class="btn btn-success btn-sm">
+                                        <?= e(_l('siba_leads_reports_select_all')); ?>
+                                    </button>
+                                </div>
+                            <?php } ?>
+                        <?php } elseif (empty($rows)) { ?>
+                            <p class="text-center text-muted tw-py-8"><?= e(_l('siba_leads_reports_empty')); ?></p>
+                        <?php } ?>
+
+                        <?php if (isset($summary['won_in_period'])) { ?>
                             <h4><?= e(_l('siba_leads_reports_wins_by_date')); ?></h4>
+                            <p class="text-muted"><?= e(_l('siba_leads_reports_wins_by_date_desc')); ?></p>
                             <div class="siba-report-summary-strip">
                                 <div class="siba-sum-card">
                                     <div class="lbl"><?= e(_l('siba_leads_reports_won_from_inside_period')); ?></div>
@@ -285,19 +299,9 @@ $axisUrl = static function ($axisKey) use ($buildQuery, $baseUrl, $report) {
                                     <div class="val"><?= (int) ($summary['won_in_period'] ?? 0); ?></div>
                                 </div>
                             </div>
-                        <?php } ?>
-
-                        <?php if (!empty($chart) && !empty($rows)) { ?>
-                            <div id="siba-leads-report-chart" class="siba-report-chart-wrap siba-leads-report-chart"></div>
-                            <?php if ($isSources || ($isFailures && $axis !== 'reason') || $report === 'aging' || $report === 'staff') { ?>
-                                <div class="text-center tw-mt-3 siba-no-print siba-report-legend-actions">
-                                    <button type="button" id="siba-chart-select-all" class="btn btn-success btn-sm">
-                                        <?= e(_l('siba_leads_reports_select_all')); ?>
-                                    </button>
-                                </div>
+                            <?php if (!empty($wins_chart)) { ?>
+                                <div id="siba-leads-wins-chart" class="siba-leads-report-chart"></div>
                             <?php } ?>
-                        <?php } elseif (empty($rows)) { ?>
-                            <p class="text-center text-muted tw-py-8"><?= e(_l('siba_leads_reports_empty')); ?></p>
                         <?php } ?>
 
                         <?php if (!empty($rows)) { ?>
@@ -498,15 +502,20 @@ $(function () {
         window.siba_leads_init_failed_jalali_filters();
     }
 
-    var chartCfg = <?= json_encode($chart ?? null, JSON_UNESCAPED_UNICODE); ?>;
+    var chartCfg = <?= json_encode($chart ?? null, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG); ?>;
+    var winsCfg = <?= json_encode($wins_chart ?? null, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG); ?>;
     var chart = null;
-    var $el = $('#siba-leads-report-chart');
-    if (chartCfg && $el.length && typeof Highcharts !== 'undefined') {
+    if (typeof Highcharts !== 'undefined') {
         Highcharts.setOptions({
             lang: { numericSymbols: ['k', 'M', 'G', 'T', 'P', 'E'], thousandsSep: ',', decimalPoint: '.' },
             chart: { style: { fontFamily: 'Tahoma, Vazirmatn, sans-serif' } }
         });
-        chart = Highcharts.chart('siba-leads-report-chart', chartCfg);
+        if (chartCfg && $('#siba-leads-report-chart').length) {
+            chart = Highcharts.chart('siba-leads-report-chart', chartCfg);
+        }
+        if (winsCfg && $('#siba-leads-wins-chart').length) {
+            Highcharts.chart('siba-leads-wins-chart', winsCfg);
+        }
     }
 
     var selectAllLabel = <?= json_encode(_l('siba_leads_reports_select_all'), JSON_UNESCAPED_UNICODE); ?>;

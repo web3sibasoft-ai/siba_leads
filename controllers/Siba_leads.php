@@ -1059,6 +1059,7 @@ class Siba_leads extends AdminController
             $groupBy,
             $filters
         );
+        $data['wins_chart'] = siba_leads_reports_wins_chart($result['win_rows'] ?? []);
         $data['staff']     = $this->staff_model->get('', ['active' => 1, 'is_not_staff' => 0]);
         $data['sources']   = $this->leads_model->get_source();
         $data['tags']      = function_exists('get_tags') ? get_tags() : [];

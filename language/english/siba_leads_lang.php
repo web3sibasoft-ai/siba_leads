@@ -220,6 +220,7 @@ $lang['siba_leads_reports_registered'] = 'Incoming deals';
 $lang['siba_leads_reports_incoming'] = 'Incoming deals';
 $lang['siba_leads_reports_incoming_desc'] = 'Leads registered in the period (dateadded), split by current outcome: open / won (siba_outcome=success or date_converted) / lost (lost or siba_outcome=failed). Axis: time or assigned.';
 $lang['siba_leads_reports_wins_by_date'] = 'Won leads by win date';
+$lang['siba_leads_reports_wins_by_date_desc'] = 'The date filter applies to the recorded win date. The two registration groups use the full selected date range.';
 $lang['siba_leads_reports_won_from_inside_period'] = 'Registered and won in period';
 $lang['siba_leads_reports_won_from_outside_period'] = 'Won in period, registered outside it';
 $lang['siba_leads_reports_won_in_period'] = 'All wins in period, any registration date';
