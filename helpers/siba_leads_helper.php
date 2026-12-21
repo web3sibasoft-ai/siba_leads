@@ -886,10 +886,11 @@ function siba_leads_set_outcome($lead_id, $outcome, $how, array $extra = []): bo
  * Restore a failed/lost lead back onto the open pipeline (kanban + normal leads).
  * Clears Siba failed outcome fields and restores a real status column.
  */
-function siba_leads_restore_from_failed($lead_id, ?int $targetStatus = null): bool
+function siba_leads_restore_from_failed($lead_id, ?int $targetStatus = null, ?int $targetAssignee = null): bool
 {
     $lead_id = (int) $lead_id;
-    if ($lead_id < 1 || ($targetStatus !== null && $targetStatus < 1)) {
+    if ($lead_id < 1 || ($targetStatus !== null && $targetStatus < 1)
+        || ($targetAssignee !== null && $targetAssignee < 1)) {
         return false;
     }
 
@@ -951,6 +952,9 @@ function siba_leads_restore_from_failed($lead_id, ?int $targetStatus = null): bo
         'last_status_change' => date('Y-m-d H:i:s'),
         'last_lead_status'   => $restoreStatus,
     ];
+    if ($targetAssignee !== null) {
+        $payload['assigned'] = $targetAssignee;
+    }
 
     if ($CI->db->field_exists('siba_outcome', $table)) {
         $payload['siba_outcome'] = null;
@@ -989,6 +993,10 @@ function siba_leads_restore_from_failed($lead_id, ?int $targetStatus = null): bo
     if ($targetStatus !== null) {
         $CI->db->where('EXISTS (SELECT 1 FROM ' . db_prefix() . 'leads_status st WHERE st.id = '
             . $targetStatus . ' AND st.isdefault = 0)', null, false);
+    }
+    if ($targetAssignee !== null) {
+        $CI->db->where('EXISTS (SELECT 1 FROM ' . db_prefix() . 'staff s WHERE s.staffid = '
+            . $targetAssignee . ' AND s.active = 1 AND s.is_not_staff = 0)', null, false);
     }
 
     $restored = $CI->db->update($table, $payload) && $CI->db->affected_rows() === 1;

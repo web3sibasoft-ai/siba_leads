@@ -400,6 +400,7 @@ $lang['siba_leads_failed_restore_selected'] = 'بازگرداندن لیدهای
 $lang['siba_leads_failed_select_page'] = 'انتخاب همهٔ لیدهای این صفحه';
 $lang['siba_leads_failed_select_lead'] = 'انتخاب لید شمارهٔ %s';
 $lang['siba_leads_failed_restore_invalid'] = 'حداکثر ۱۰۰ لید شکست‌خورده و یک مرحلهٔ معتبر کانبان انتخاب کنید.';
+$lang['siba_leads_failed_restore_assignee_required'] = 'یک کارمند فعال را به‌عنوان مسئول لیدهای بازگردانده‌شده انتخاب کنید.';
 $lang['siba_leads_failed_restore_result'] = '%s لید بازگردانده شد. %s لید بازگردانده نشد.';
 
 $lang['siba_leads_successful'] = 'لیدهای موفق';

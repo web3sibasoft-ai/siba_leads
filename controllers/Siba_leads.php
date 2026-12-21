@@ -488,9 +488,19 @@ class Siba_leads extends AdminController
 
         $rawIds = $this->input->post('lead_ids');
         $statusId = filter_var($this->input->post('restore_status'), FILTER_VALIDATE_INT);
+        $assigneeId = filter_var($this->input->post('restore_assigned'), FILTER_VALIDATE_INT);
         $stageIds = array_map('intval', array_column($stages, 'id'));
         if (!is_array($rawIds) || $rawIds === [] || count($rawIds) > 100 || !in_array($statusId, $stageIds, true)) {
             set_alert('warning', _l('siba_leads_failed_restore_invalid'));
+            return;
+        }
+
+        if ($assigneeId === false || $assigneeId < 1 || !$this->db->where([
+            'staffid' => $assigneeId,
+            'active' => 1,
+            'is_not_staff' => 0,
+        ])->count_all_results(db_prefix() . 'staff')) {
+            set_alert('warning', _l('siba_leads_failed_restore_assignee_required'));
             return;
         }
 
@@ -507,7 +517,7 @@ class Siba_leads extends AdminController
         $restored = 0;
         foreach ($ids as $id) {
             if (siba_leads_can_manage_lead($id) && $this->leads_model->staff_can_access_lead($id)
-                && siba_leads_restore_from_failed($id, $statusId)) {
+                && siba_leads_restore_from_failed($id, $statusId, $assigneeId)) {
                 $restored++;
             }
         }

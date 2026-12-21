@@ -396,6 +396,7 @@ $lang['siba_leads_failed_restore_selected'] = 'Restore selected leads';
 $lang['siba_leads_failed_select_page'] = 'Select all leads on this page';
 $lang['siba_leads_failed_select_lead'] = 'Select lead #%s';
 $lang['siba_leads_failed_restore_invalid'] = 'Select up to 100 failed leads and a valid Kanban stage.';
+$lang['siba_leads_failed_restore_assignee_required'] = 'Select an active staff member to assign the restored leads to.';
 $lang['siba_leads_failed_restore_result'] = 'Restored %s leads. Skipped %s.';
 
 $lang['siba_leads_successful'] = 'Successful leads';

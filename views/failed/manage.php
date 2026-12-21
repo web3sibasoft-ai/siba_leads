@@ -165,6 +165,15 @@
                             <?= form_open($pageUrl($page), ['id' => 'siba-failed-leads-restore']); ?>
                             <div class="tw-flex tw-items-end tw-flex-wrap tw-gap-2 tw-mb-3">
                                 <div>
+                                    <label for="restore_assigned"><?= e(_l('leads_dt_assigned')); ?></label>
+                                    <select name="restore_assigned" id="restore_assigned" class="form-control" required>
+                                        <option value=""><?= e(_l('dropdown_non_selected_tex')); ?></option>
+                                        <?php foreach ($staff ?? [] as $member) { ?>
+                                            <option value="<?= (int) $member['staffid']; ?>"><?= e($member['full_name']); ?></option>
+                                        <?php } ?>
+                                    </select>
+                                </div>
+                                <div>
                                     <label for="restore_status"><?= e(_l('siba_leads_failed_restore_stage')); ?></label>
                                     <select name="restore_status" id="restore_status" class="form-control" required>
                                         <option value=""><?= e(_l('dropdown_non_selected_tex')); ?></option>
@@ -335,11 +344,13 @@ $(function () {
     var $restore = $('#siba-failed-leads-restore');
     var $selectPage = $restore.find('#siba-failed-leads-select-page');
     var $leads = $restore.find('input[name="lead_ids[]"]');
+    var $stage = $restore.find('#restore_status');
+    var $assignee = $restore.find('#restore_assigned');
     function updateSelection() {
         var selected = $leads.filter(':checked').length;
         $selectPage.prop('checked', selected === $leads.length)
             .prop('indeterminate', selected > 0 && selected < $leads.length);
-        $restore.find('button[type="submit"]').prop('disabled', selected === 0);
+        $restore.find('button[type="submit"]').prop('disabled', selected === 0 || !$stage.val() || !$assignee.val());
     }
 
     $selectPage.on('change', function () {
@@ -347,6 +358,7 @@ $(function () {
         updateSelection();
     });
     $leads.on('change', updateSelection);
+    $stage.add($assignee).on('change', updateSelection);
     updateSelection();
 });
 </script>
