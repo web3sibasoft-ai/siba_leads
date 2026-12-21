@@ -886,10 +886,10 @@ function siba_leads_set_outcome($lead_id, $outcome, $how, array $extra = []): bo
  * Restore a failed/lost lead back onto the open pipeline (kanban + normal leads).
  * Clears Siba failed outcome fields and restores a real status column.
  */
-function siba_leads_restore_from_failed($lead_id): bool
+function siba_leads_restore_from_failed($lead_id, ?int $targetStatus = null): bool
 {
     $lead_id = (int) $lead_id;
-    if ($lead_id < 1) {
+    if ($lead_id < 1 || ($targetStatus !== null && $targetStatus < 1)) {
         return false;
     }
 
@@ -903,14 +903,10 @@ function siba_leads_restore_from_failed($lead_id): bool
         return false;
     }
 
-    $select = 'id, lost, junk, status, last_lead_status';
+    $select = 'id, status, last_lead_status';
     if ($CI->db->field_exists('siba_failed_from_status', $table)) {
         $select .= ', siba_failed_from_status';
     }
-    if ($CI->db->field_exists('siba_outcome', $table)) {
-        $select .= ', siba_outcome';
-    }
-
     $lead = $CI->db->select($select)
         ->from($table)
         ->where('id', $lead_id)
@@ -920,8 +916,8 @@ function siba_leads_restore_from_failed($lead_id): bool
         return false;
     }
 
-    $restoreStatus = 0;
-    if (!empty($lead['siba_failed_from_status'])) {
+    $restoreStatus = $targetStatus ?? 0;
+    if ($restoreStatus < 1 && !empty($lead['siba_failed_from_status'])) {
         $restoreStatus = (int) $lead['siba_failed_from_status'];
     }
     if ($restoreStatus < 1 && !empty($lead['last_lead_status'])) {
@@ -978,7 +974,30 @@ function siba_leads_restore_from_failed($lead_id): bool
         $payload['siba_failed_from_status'] = null;
     }
 
-    $CI->db->where('id', $lead_id)->update($table, $payload);
+    $CI->db->trans_start();
+    $CI->db->where('id', $lead_id);
+    $CI->db->group_start()->where('lost', 1);
+    if (array_key_exists('siba_outcome', $payload)) {
+        $CI->db->or_where('siba_outcome', 'failed');
+    }
+    $CI->db->group_end();
+    if (array_key_exists('siba_outcome', $payload)) {
+        $CI->db->where("COALESCE(siba_outcome, '') <> 'success'", null, false);
+    }
+    $CI->db->where("(date_converted IS NULL OR date_converted < '1971-01-01 00:00:00')", null, false);
+    $CI->db->where('NOT EXISTS (SELECT 1 FROM ' . db_prefix() . 'clients c WHERE c.leadid = ' . $table . '.id)', null, false);
+    if ($targetStatus !== null) {
+        $CI->db->where('EXISTS (SELECT 1 FROM ' . db_prefix() . 'leads_status st WHERE st.id = '
+            . $targetStatus . ' AND st.isdefault = 0)', null, false);
+    }
+
+    $restored = $CI->db->update($table, $payload) && $CI->db->affected_rows() === 1;
+    if ($restored && $targetStatus !== null) {
+        siba_leads_ensure_lead_pipeline_tag($lead_id, $targetStatus);
+    }
+    if (!$CI->db->trans_complete() || !$restored) {
+        return false;
+    }
 
     if (!class_exists('leads_model', false)) {
         $CI->load->model('leads_model');

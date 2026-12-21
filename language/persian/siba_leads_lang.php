@@ -395,6 +395,12 @@ $lang['siba_leads_failed_date_to'] = 'تا تاریخ شکست';
 $lang['siba_leads_failed_search_hint'] = 'فیلدهای قابل جستجو: نام، تلفن، ایمیل، شرکت.';
 $lang['siba_leads_failed_pagination_summary'] = 'نمایش %s تا %s از %s مورد';
 $lang['siba_leads_failed_page_of'] = 'صفحه %s از %s';
+$lang['siba_leads_failed_restore_stage'] = 'مرحلهٔ مقصد در کانبان';
+$lang['siba_leads_failed_restore_selected'] = 'بازگرداندن لیدهای انتخاب‌شده';
+$lang['siba_leads_failed_select_page'] = 'انتخاب همهٔ لیدهای این صفحه';
+$lang['siba_leads_failed_select_lead'] = 'انتخاب لید شمارهٔ %s';
+$lang['siba_leads_failed_restore_invalid'] = 'حداکثر ۱۰۰ لید شکست‌خورده و یک مرحلهٔ معتبر کانبان انتخاب کنید.';
+$lang['siba_leads_failed_restore_result'] = '%s لید بازگردانده شد. %s لید بازگردانده نشد.';
 
 $lang['siba_leads_successful'] = 'لیدهای موفق';
 $lang['siba_leads_successful_desc'] = 'سرنخ‌هایی که پس از تایید مالی به مشتری تبدیل شده‌اند (یا به‌عنوان موفق ثبت شده‌اند) و دیگر در کانبان نیستند.';

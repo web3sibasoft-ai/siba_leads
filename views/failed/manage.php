@@ -161,10 +161,33 @@
                                 <?= e(_l('siba_leads_failed_empty')); ?>
                             </p>
                         <?php } else { ?>
+                        <?php if (!empty($restore_stages)) { ?>
+                            <?= form_open($pageUrl($page), ['id' => 'siba-failed-leads-restore']); ?>
+                            <div class="tw-flex tw-items-end tw-flex-wrap tw-gap-2 tw-mb-3">
+                                <div>
+                                    <label for="restore_status"><?= e(_l('siba_leads_failed_restore_stage')); ?></label>
+                                    <select name="restore_status" id="restore_status" class="form-control" required>
+                                        <option value=""><?= e(_l('dropdown_non_selected_tex')); ?></option>
+                                        <?php foreach ($restore_stages as $stage) { ?>
+                                            <option value="<?= (int) $stage['id']; ?>"><?= e($stage['name']); ?></option>
+                                        <?php } ?>
+                                    </select>
+                                </div>
+                                <button type="submit" class="btn btn-primary" disabled>
+                                    <?= e(_l('siba_leads_failed_restore_selected')); ?>
+                                </button>
+                            </div>
+                        <?php } ?>
                         <div class="table-responsive">
                             <table class="table table-striped table-siba-failed-leads" id="siba-failed-leads-table">
                                 <thead>
                                     <tr>
+                                        <?php if (!empty($restore_stages)) { ?>
+                                            <th scope="col">
+                                                <input type="checkbox" id="siba-failed-leads-select-page"
+                                                       aria-label="<?= e(_l('siba_leads_failed_select_page')); ?>">
+                                            </th>
+                                        <?php } ?>
                                         <th>#</th>
                                         <th><?= _l('leads_dt_name'); ?></th>
                                         <th><?= _l('lead_add_edit_phonenumber'); ?></th>
@@ -178,6 +201,12 @@
                                 <tbody>
                                     <?php foreach ($leads as $row) { ?>
                                             <tr>
+                                                <?php if (!empty($restore_stages)) { ?>
+                                                    <td>
+                                                        <input type="checkbox" name="lead_ids[]" value="<?= (int) $row['id']; ?>"
+                                                               aria-label="<?= e(_l('siba_leads_failed_select_lead', [(int) $row['id']])); ?>">
+                                                    </td>
+                                                <?php } ?>
                                                 <td>
                                                     <a href="<?= admin_url('leads/index/' . (int) $row['id']); ?>"
                                                        onclick="init_lead(<?= (int) $row['id']; ?>); return false;">
@@ -236,6 +265,9 @@
                                 </tbody>
                             </table>
                         </div>
+                        <?php if (!empty($restore_stages)) { ?>
+                            <?= form_close(); ?>
+                        <?php } ?>
 
                         <?php if ($totalPages > 1) { ?>
                             <?php
@@ -264,7 +296,7 @@
                                     <?php for ($n = $start; $n <= $end; $n++) { ?>
                                         <li class="<?= $n === $page ? 'active' : ''; ?>">
                                             <?php if ($n === $page) { ?>
-                                                <span><?= (int) $n; ?></span>
+                                                <span aria-current="page"><?= (int) $n; ?></span>
                                             <?php } else { ?>
                                                 <a href="<?= e($pageUrl($n)); ?>"><?= (int) $n; ?></a>
                                             <?php } ?>
@@ -299,5 +331,22 @@ $(function () {
     if (typeof window.siba_leads_init_failed_jalali_filters === 'function') {
         window.siba_leads_init_failed_jalali_filters();
     }
+
+    var $restore = $('#siba-failed-leads-restore');
+    var $selectPage = $restore.find('#siba-failed-leads-select-page');
+    var $leads = $restore.find('input[name="lead_ids[]"]');
+    function updateSelection() {
+        var selected = $leads.filter(':checked').length;
+        $selectPage.prop('checked', selected === $leads.length)
+            .prop('indeterminate', selected > 0 && selected < $leads.length);
+        $restore.find('button[type="submit"]').prop('disabled', selected === 0);
+    }
+
+    $selectPage.on('change', function () {
+        $leads.prop('checked', this.checked);
+        updateSelection();
+    });
+    $leads.on('change', updateSelection);
+    updateSelection();
 });
 </script>

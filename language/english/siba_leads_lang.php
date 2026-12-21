@@ -391,6 +391,12 @@ $lang['siba_leads_failed_date_to'] = 'Failed to';
 $lang['siba_leads_failed_search_hint'] = 'Searchable fields: name, phone, email, company.';
 $lang['siba_leads_failed_pagination_summary'] = 'Showing %s to %s of %s';
 $lang['siba_leads_failed_page_of'] = 'Page %s of %s';
+$lang['siba_leads_failed_restore_stage'] = 'Restore to Kanban stage';
+$lang['siba_leads_failed_restore_selected'] = 'Restore selected leads';
+$lang['siba_leads_failed_select_page'] = 'Select all leads on this page';
+$lang['siba_leads_failed_select_lead'] = 'Select lead #%s';
+$lang['siba_leads_failed_restore_invalid'] = 'Select up to 100 failed leads and a valid Kanban stage.';
+$lang['siba_leads_failed_restore_result'] = 'Restored %s leads. Skipped %s.';
 
 $lang['siba_leads_successful'] = 'Successful leads';
 $lang['siba_leads_successful_desc'] = 'Leads converted to customers after financial approval (or marked successful). They no longer appear on the kanban.';

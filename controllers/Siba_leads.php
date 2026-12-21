@@ -407,6 +407,19 @@ class Siba_leads extends AdminController
             $perPage = in_array($optionLimit, [25, 50, 100], true) ? $optionLimit : 50;
         }
 
+        $stages = staff_can('restore_failed', SIBA_LEADS_MODULE_NAME) ? $this->failedRestoreStages() : [];
+        if ($this->input->method(true) === 'POST') {
+            $returnQuery = array_filter($filters, static function ($value): bool {
+                return $value !== '' && $value !== 0;
+            }) + [
+                'per_page' => $perPage,
+                'page' => max(1, (int) $this->input->get('page')),
+            ];
+            $this->restoreFailedSelection($stages);
+            redirect(admin_url('siba_leads/failed?' . http_build_query($returnQuery)));
+            return;
+        }
+
         // Count without reason join — filters only touch leads columns.
         $this->applyFailedLeadsFilters($filters, $leadsT, $reasonT, false);
         $totalRows = (int) $this->db->count_all_results();
@@ -439,7 +452,7 @@ class Siba_leads extends AdminController
             'date_from'  => $filters['date_from'] !== '' ? $filters['date_from'] : null,
             'date_to'    => $filters['date_to'] !== '' ? $filters['date_to'] : null,
             'q'          => $filters['q'] !== '' ? $filters['q'] : null,
-            'per_page'   => $perPage !== 50 ? $perPage : null,
+            'per_page'   => $perPage,
         ], static function ($v) {
             return $v !== null && $v !== '';
         });
@@ -453,9 +466,54 @@ class Siba_leads extends AdminController
         $data['per_page']   = $perPage;
         $data['total_rows'] = $totalRows;
         $data['total_pages']= $totalPages;
+        $data['restore_stages'] = $stages;
         $data['page_base']  = admin_url('siba_leads/failed' . ($query ? ('?' . http_build_query($query)) : ''));
 
         $this->load->view('siba_leads/failed/manage', $data);
+    }
+
+    private function failedRestoreStages(): array
+    {
+        return array_values(array_filter(siba_leads_kanban_statuses(), static function (array $status): bool {
+            return !empty($status['id']) && empty($status['isdefault']);
+        }));
+    }
+
+    private function restoreFailedSelection(array $stages): void
+    {
+        if (staff_cant('restore_failed', SIBA_LEADS_MODULE_NAME)) {
+            access_denied(SIBA_LEADS_MODULE_NAME);
+            return;
+        }
+
+        $rawIds = $this->input->post('lead_ids');
+        $statusId = filter_var($this->input->post('restore_status'), FILTER_VALIDATE_INT);
+        $stageIds = array_map('intval', array_column($stages, 'id'));
+        if (!is_array($rawIds) || $rawIds === [] || count($rawIds) > 100 || !in_array($statusId, $stageIds, true)) {
+            set_alert('warning', _l('siba_leads_failed_restore_invalid'));
+            return;
+        }
+
+        $ids = [];
+        foreach ($rawIds as $rawId) {
+            $id = filter_var($rawId, FILTER_VALIDATE_INT);
+            if ($id === false || $id < 1) {
+                set_alert('warning', _l('siba_leads_failed_restore_invalid'));
+                return;
+            }
+            $ids[$id] = $id;
+        }
+
+        $restored = 0;
+        foreach ($ids as $id) {
+            if (siba_leads_can_manage_lead($id) && $this->leads_model->staff_can_access_lead($id)
+                && siba_leads_restore_from_failed($id, $statusId)) {
+                $restored++;
+            }
+        }
+
+        $skipped = count($ids) - $restored;
+        set_alert($skipped > 0 ? 'warning' : 'success', _l('siba_leads_failed_restore_result', [$restored, $skipped]));
     }
 
     /**
@@ -533,7 +591,7 @@ class Siba_leads extends AdminController
             }
         }
         if ($filters['q'] !== '') {
-            $q = $this->db->escape_like_str($filters['q']);
+            $q = $filters['q'];
             $this->db->group_start();
             $this->db->like($leadsT . '.name', $q);
             $this->db->or_like($leadsT . '.phonenumber', $q);
