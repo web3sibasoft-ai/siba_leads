@@ -1763,7 +1763,7 @@ function siba_leads_lead_modal_order_actions($lead): array
 
         $financeReady = true;
         $financeMissingMsg = '';
-        if (!$leadIsClient && function_exists('siba_leads_lead_order_readiness')) {
+        if (!$leadIsClient && !is_admin() && function_exists('siba_leads_lead_order_readiness')) {
             $readiness = siba_leads_lead_order_readiness(is_object($lead) ? $lead : $asArray);
             $financeReady = !empty($readiness['ok']);
             if (!$financeReady) {
