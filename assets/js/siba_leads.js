@@ -722,6 +722,13 @@
             success: function (comment) {
                 comment = typeof comment === 'string' ? JSON.parse(comment) : comment;
                 if (!comment || comment.success === false) {
+                    if (comment && comment.buyer_type === 'customer' && comment.edit_url) {
+                        if (comment.message) {
+                            window.alert(comment.message);
+                        }
+                        window.location.href = comment.edit_url;
+                        return;
+                    }
                     if (comment && comment.need_complete_lead && typeof window.siba_leads_prompt_complete_lead === 'function') {
                         window.siba_leads_prompt_complete_lead(comment.lead_id || 0, comment.message || '');
                         return;

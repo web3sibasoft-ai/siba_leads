@@ -450,7 +450,7 @@ $reminderDueAttr = $hasDueReminder ? e($reminderDueStatus) : '';
 
                         if (!$pendingFinReq && $financeReady === null) {
                             $financeReady = true;
-                            if (!$lead_is_client && !is_admin() && function_exists('siba_leads_lead_order_readiness')) {
+                            if (!$lead_is_client && function_exists('siba_leads_lead_order_readiness')) {
                                 $readiness = siba_leads_lead_order_readiness($lead);
                                 $financeReady = !empty($readiness['ok']);
                                 if (!$financeReady) {
