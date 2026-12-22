@@ -261,7 +261,9 @@ function siba_leads_persist_profile_on_save($lead_id): void
     }
 
     $CI = &get_instance();
-    if (!$CI->input->post()) {
+    $post = $CI->input->post(null, true);
+    $profileFields = ['national_code', 'phonenumber2', 'job_group_id', 'job_sub_group_id', 'position_id', 'title', 'birth_date'];
+    if (!is_array($post) || !array_intersect_key($post, array_flip($profileFields))) {
         return;
     }
 
@@ -270,7 +272,7 @@ function siba_leads_persist_profile_on_save($lead_id): void
         return;
     }
 
-    $data = siba_leads_sync_profile_fields($CI->input->post(null, true));
+    $data = siba_leads_sync_profile_fields($post);
     $update = [
         'job_group_id' => (int) ($data['job_group_id'] ?? 0),
         'position_id'  => (int) ($data['position_id'] ?? 0),

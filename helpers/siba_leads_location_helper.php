@@ -319,7 +319,8 @@ function siba_leads_persist_location_on_save($lead_id): void
     }
 
     $CI = &get_instance();
-    if (!$CI->input->post()) {
+    $post = $CI->input->post(null, true);
+    if (!is_array($post) || !array_intersect_key($post, array_flip(['province_id', 'city_id', 'state', 'city']))) {
         return;
     }
 
@@ -327,7 +328,7 @@ function siba_leads_persist_location_on_save($lead_id): void
         return;
     }
 
-    $data = siba_leads_sync_location_fields($CI->input->post(null, true));
+    $data = siba_leads_sync_location_fields($post);
 
     $CI->db->where('id', $lead_id)->update(db_prefix() . 'leads', [
         'province_id' => (int) ($data['province_id'] ?? 0),
